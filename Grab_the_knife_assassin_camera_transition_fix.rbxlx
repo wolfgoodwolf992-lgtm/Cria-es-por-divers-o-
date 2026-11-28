@@ -1,0 +1,871 @@
+<?xml version='1.0' encoding='utf-8'?>
+<roblox version="4">
+<Meta name="ExplicitAutoJoints">true</Meta>
+<External>null</External>
+<External>nil</External>
+<Item class="Workspace"><Properties><string name="Name">Workspace</string></Properties></Item>
+<Item class="ReplicatedStorage"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder"><Properties><string name="Name">HorrorRemotes</string></Properties><Item class="RemoteEvent"><Properties><string name="Name">Event</string></Properties></Item><Item class="RemoteFunction"><Properties><string name="Name">Request</string></Properties></Item></Item></Item>
+<Item class="ServerScriptService"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Script"><Properties><string name="Name">HorrorGameServer</string><ProtectedString name="Source">-- NIGHT SHIFT | Server-authoritative round, objectives, combat and escape
+local Players=game:GetService("Players")
+local RS=game:GetService("ReplicatedStorage")
+local WS=game:GetService("Workspace")
+local TweenService=game:GetService("TweenService")
+local Remotes=RS:WaitForChild("HorrorRemotes")
+local Event=Remotes:WaitForChild("Event")
+local Request=Remotes:WaitForChild("Request")
+
+local MIN_PLAYERS=2
+local QUEUE_TIME=30
+local ROUND_TIME=480
+local state="Lobby"
+local queue={}
+local participants={}
+local escaped={}
+local eliminated={}
+local killer=nil
+local objectiveStage=0
+local roundToken=0
+local lastAttack={}
+local hitCount={}
+local carried={}
+local itemObjects={}
+local objectiveStations={}
+local doors={}
+local map
+local cutsceneModel
+local endRound
+local returnItem
+
+local itemOrder={"RustyKey","Fuse","BlueKey","ValveHandle","WhiteKey"}
+local itemDisplay={"Chave Enferrujada","Fusível","Chave Azul","Manivela","Chave Branca"}
+
+local function fireAll(kind,data) Event:FireAllClients(kind,data) end
+local function fire(p,kind,data) if p and p.Parent==Players then Event:FireClient(p,kind,data) end end
+local function setState(s) state=s; fireAll("State",s) end
+local function playerCount(t) local n=0 for _ in pairs(t) do n+=1 end return n end
+local function isParticipant(p) return participants[p]==true and p.Parent==Players end
+local function rootOf(p)
+ local c=p.Character; return c and c:FindFirstChild("HumanoidRootPart")
+end
+local function humanoidOf(p)
+ local c=p.Character; return c and c:FindFirstChildOfClass("Humanoid")
+end
+local function aliveSurvivors()
+ local a={}
+ for p in pairs(participants) do
+  if p~=killer and isParticipant(p) and not escaped[p] and not eliminated[p] then
+   local h=humanoidOf(p); if h and h.Health&gt;0 then table.insert(a,p) end
+  end
+ end
+ return a
+end
+local function updateSpectators()
+ local ids={}
+ for _,p in ipairs(aliveSurvivors()) do table.insert(ids,p.UserId) end
+ fireAll("SpectatorTargets",ids)
+end
+local function noticeAll(msg) fireAll("Notice",msg) end
+
+local function makePart(parent,name,size,cf,color,material,anchored,collide)
+ local p=Instance.new("Part")
+ p.Name=name; p.Size=size; p.CFrame=cf; p.Color=color
+ p.Material=material or Enum.Material.Concrete
+ p.Anchored=(anchored~=false); p.CanCollide=(collide~=false)
+ p.TopSurface=Enum.SurfaceType.Smooth; p.BottomSurface=Enum.SurfaceType.Smooth
+ p.Parent=parent
+ return p
+end
+local function addPointLight(parent,color,brightness,range)
+ local l=Instance.new("PointLight"); l.Color=color; l.Brightness=brightness; l.Range=range; l.Parent=parent
+ return l
+end
+local function makePrompt(parent,action,object,dist,hold)
+ local pr=Instance.new("ProximityPrompt")
+ pr.ActionText=action; pr.ObjectText=object; pr.MaxActivationDistance=dist or 8
+ pr.HoldDuration=hold or .4; pr.RequiresLineOfSight=true; pr.Parent=parent
+ return pr
+end
+
+local function buildMap()
+ map=WS:FindFirstChild("NightShiftMap")
+ if map then return end
+ map=Instance.new("Model"); map.Name="NightShiftMap"; map.Parent=WS
+
+ local wood=Color3.fromRGB(67,48,35)
+ local darkWood=Color3.fromRGB(35,27,23)
+ local oldWood=Color3.fromRGB(83,68,53)
+ local stone=Color3.fromRGB(42,43,43)
+ local metal=Color3.fromRGB(49,53,57)
+ local glass=Color3.fromRGB(73,91,94)
+ local function part(name,size,pos,color,mat,rot)
+  return makePart(map,name,size,CFrame.new(pos)*(rot or CFrame.new()),color,mat or Enum.Material.WoodPlanks)
+ end
+
+ -- A large abandoned two-storey cabin: one connected interior, not a maze.
+ part("CabinFoundation",Vector3.new(108,2,88),Vector3.new(0,-1,0),stone,Enum.Material.Slate)
+ part("GroundFloor",Vector3.new(104,1,84),Vector3.new(0,.1,0),Color3.fromRGB(74,61,47),Enum.Material.WoodPlanks)
+
+ -- Outer walls with broad window openings made from separate timber sections.
+ part("WestLowerWall",Vector3.new(2,20,84),Vector3.new(-52,10,0),darkWood)
+ part("EastLowerWall",Vector3.new(2,20,84),Vector3.new(52,10,0),darkWood)
+ part("NorthWallLeft",Vector3.new(40,20,2),Vector3.new(-32,10,-42),darkWood)
+ part("NorthWallRight",Vector3.new(40,20,2),Vector3.new(32,10,-42),darkWood)
+ part("SouthWallLeft",Vector3.new(40,20,2),Vector3.new(-32,10,42),darkWood)
+ part("SouthWallRight",Vector3.new(40,20,2),Vector3.new(32,10,42),darkWood)
+ part("NorthDoorHeader",Vector3.new(24,5,2),Vector3.new(0,17.5,-42),darkWood)
+ part("SouthDoorHeader",Vector3.new(24,5,2),Vector3.new(0,17.5,42),darkWood)
+
+ -- Weathered window panes and timber frames.
+ for _,spec in ipairs({
+  {Vector3.new(-50,10,-20),Vector3.new(.35,8,13)},
+  {Vector3.new(-50,10,20),Vector3.new(.35,8,13)},
+  {Vector3.new(50,10,-20),Vector3.new(.35,8,13)},
+  {Vector3.new(50,10,20),Vector3.new(.35,8,13)},
+  {Vector3.new(-30,10,-41),Vector3.new(13,8,.35)},
+  {Vector3.new(30,10,-41),Vector3.new(13,8,.35)},
+  {Vector3.new(-30,10,41),Vector3.new(13,8,.35)},
+  {Vector3.new(30,10,41),Vector3.new(13,8,.35)}
+ }) do
+  local pane=part("DirtyWindow",spec[2],spec[1],glass,Enum.Material.Glass)
+  pane.Transparency=.42; pane.CanCollide=false
+ end
+
+ -- Second floor / loft on the rear half of the cabin.
+ part("UpperFloor",Vector3.new(100,1,43),Vector3.new(0,12,-20),oldWood,Enum.Material.WoodPlanks)
+ part("UpperBackWall",Vector3.new(100,12,2),Vector3.new(0,18,-41),darkWood)
+ part("UpperWestWall",Vector3.new(2,12,42),Vector3.new(-50,18,-20),darkWood)
+ part("UpperEastWall",Vector3.new(2,12,42),Vector3.new(50,18,-20),darkWood)
+ -- Loft railings leave the central view open.
+ part("LoftRailNorth",Vector3.new(100,3,1),Vector3.new(0,14,2),wood,Enum.Material.Wood)
+ part("LoftRailWest",Vector3.new(1,3,22),Vector3.new(-49,14,13),wood,Enum.Material.Wood)
+ part("LoftRailEast",Vector3.new(1,3,22),Vector3.new(49,14,13),wood,Enum.Material.Wood)
+
+ -- Broad staircase along the east side, with visible side supports.
+ for i=1,12 do
+  local y=1+i*.95
+  local z=27-i*3.2
+  part("StairStep"..i,Vector3.new(13,1,4.2),Vector3.new(35,y,z),oldWood,Enum.Material.WoodPlanks)
+ end
+ part("StairSupportA",Vector3.new(1,15,42),Vector3.new(29,8,8),darkWood,Enum.Material.Wood)
+ part("StairSupportB",Vector3.new(1,15,42),Vector3.new(42,8,8),darkWood,Enum.Material.Wood)
+
+ -- Interior partitions form recognizable rooms while keeping wide doorways.
+ part("WestRoomWallA",Vector3.new(2,12,25),Vector3.new(-20,6,-29),wood)
+ part("WestRoomWallB",Vector3.new(2,12,23),Vector3.new(-20,6,19),wood)
+ part("EastRoomWallA",Vector3.new(2,12,25),Vector3.new(20,6,-29),wood)
+ part("EastRoomWallB",Vector3.new(2,12,23),Vector3.new(20,6,19),wood)
+ part("BackRoomDividerA",Vector3.new(28,12,2),Vector3.new(-36,6,-10),wood)
+ part("BackRoomDividerB",Vector3.new(28,12,2),Vector3.new(36,6,-10),wood)
+
+ -- Structural posts, exposed beams and a full roof.
+ for _,x in ipairs({-49,-20,20,49}) do
+  for _,z in ipairs({-39,0,39}) do
+   part("SupportPost",Vector3.new(2,21,2),Vector3.new(x,10.5,z),darkWood,Enum.Material.Wood)
+  end
+ end
+ part("RoofBeamFront",Vector3.new(108,2,3),Vector3.new(0,21,38),darkWood,Enum.Material.Wood)
+ part("RoofBeamBack",Vector3.new(108,2,3),Vector3.new(0,21,-38),darkWood,Enum.Material.Wood)
+ part("RoofLeftSlope",Vector3.new(60,2,94),Vector3.new(-25,25,0),Color3.fromRGB(40,43,43),Enum.Material.Slate,CFrame.Angles(0,0,math.rad(-25)))
+ part("RoofRightSlope",Vector3.new(60,2,94),Vector3.new(25,25,0),Color3.fromRGB(40,43,43),Enum.Material.Slate,CFrame.Angles(0,0,math.rad(25)))
+ part("RoofRidge",Vector3.new(4,3,96),Vector3.new(0,27,0),darkWood,Enum.Material.Wood)
+
+ -- Abandoned cabin dressing: broken-looking boards, old furniture, crates and lamps.
+ for i,pos in ipairs({
+  Vector3.new(-39,2,-31),Vector3.new(39,2,-31),Vector3.new(-39,2,30),
+  Vector3.new(39,2,30),Vector3.new(-7,2,28),Vector3.new(8,2,-26)
+ }) do
+  local crate=part("OldStorageCrate"..i,Vector3.new(7,4,6),pos,oldWood,Enum.Material.WoodPlanks)
+  crate:SetAttribute("Cover",true)
+ end
+ local tablePart=part("BrokenDiningTable",Vector3.new(15,1,7),Vector3.new(0,3,12),darkWood,Enum.Material.Wood)
+ for i,pos in ipairs({Vector3.new(-6,1,9),Vector3.new(6,1,9),Vector3.new(-6,1,15),Vector3.new(6,1,15)}) do
+  part("DiningTableLeg"..i,Vector3.new(.8,4,.8),pos,wood,Enum.Material.Wood)
+ end
+ part("OldCabinet",Vector3.new(8,8,3),Vector3.new(-38,4,3),darkWood,Enum.Material.Wood)
+ part("UpstairsBedBase",Vector3.new(12,2,7),Vector3.new(-30,14,-28),wood,Enum.Material.Wood)
+ part("UpstairsMattress",Vector3.new(11,1,6),Vector3.new(-30,15.5,-28),Color3.fromRGB(92,86,76),Enum.Material.Fabric)
+ part("UpstairsWardrobe",Vector3.new(7,9,4),Vector3.new(35,17,-30),darkWood,Enum.Material.Wood)
+
+ for i,pos in ipairs({Vector3.new(-43,18,-30),Vector3.new(0,18,-30),Vector3.new(43,18,-30),Vector3.new(-43,18,25),Vector3.new(0,18,25),Vector3.new(43,18,25)}) do
+  local lamp=part("OldCeilingLamp"..i,Vector3.new(2,.5,2),pos,Color3.fromRGB(95,82,62),Enum.Material.Metal)
+  addPointLight(lamp,Color3.fromRGB(255,190,125),.65,24)
+ end
+
+ -- Spawn markers. Survivors begin downstairs; the Killer appears in the loft after the reveal.
+ local survivorSpawn=part("SurvivorSpawn",Vector3.new(4,1,4),Vector3.new(0,2,30),Color3.new(1,1,1),Enum.Material.SmoothPlastic)
+ survivorSpawn.Transparency=1; survivorSpawn.CanCollide=false
+ local killerSpawn=part("KillerSpawn",Vector3.new(4,1,4),Vector3.new(-5,14,-25),Color3.new(1,1,1),Enum.Material.SmoothPlastic)
+ killerSpawn.Transparency=1; killerSpawn.CanCollide=false
+ local killerHold=part("KillerHold",Vector3.new(10,1,10),Vector3.new(0,-80,0),Color3.new(1,1,1),Enum.Material.SmoothPlastic)
+ killerHold.Transparency=1; killerHold.CanCollide=false
+ part("KillerHoldFloor",Vector3.new(30,2,30),Vector3.new(0,-83,0),Color3.fromRGB(20,20,24),Enum.Material.Concrete)
+
+ -- Four simple locked doorways in the ground-floor circulation.
+ local doorSpecs={
+  {name="DoorStage1",pos=Vector3.new(-20,6,-20),size=Vector3.new(2,12,12),station=Vector3.new(-25,2,-20)},
+  {name="DoorStage2",pos=Vector3.new(20,6,-20),size=Vector3.new(2,12,12),station=Vector3.new(25,2,-20)},
+  {name="DoorStage3",pos=Vector3.new(0,6,5),size=Vector3.new(12,12,2),station=Vector3.new(0,2,11)},
+  {name="DoorStage4",pos=Vector3.new(0,6,-36),size=Vector3.new(12,12,2),station=Vector3.new(0,2,-29)}
+ }
+ for i,spec in ipairs(doorSpecs) do
+  local door=part(spec.name,spec.size,spec.pos,Color3.fromRGB(65,57,49),Enum.Material.Wood)
+  door:SetAttribute("Stage",i); doors[i]=door
+  local station=part("Mechanism"..i,Vector3.new(2,3,2),spec.station,Color3.fromRGB(105,55,45),Enum.Material.Metal)
+  station:SetAttribute("Stage",i); objectiveStations[i]=station
+  makePrompt(station,"Usar item","Mecanismo "..i,8,.6)
+ end
+
+ local exitDoor=part("ExitDoor",Vector3.new(14,14,2),Vector3.new(0,7,-41),Color3.fromRGB(54,47,42),Enum.Material.Wood)
+ doors.Exit=exitDoor
+ local exitTrigger=part("ExitTrigger",Vector3.new(16,10,8),Vector3.new(0,5,-35),Color3.new(1,1,1),Enum.Material.SmoothPlastic)
+ exitTrigger.Transparency=1; exitTrigger.CanCollide=false
+ exitTrigger.Touched:Connect(function(hit)
+  if state~="Round" then return end
+  local character=hit:FindFirstAncestorOfClass("Model")
+  local p=character and Players:GetPlayerFromCharacter(character)
+  if not p or not isParticipant(p) or p==killer or escaped[p] or eliminated[p] then return end
+  if doors.Exit.CanCollide then return end
+  escaped[p]=true; p:SetAttribute("InRound",false)
+  if carried[p] then returnItem(p) end
+  fire(p,"RoundResult","Você escapou!")
+  updateSpectators()
+  if #aliveSurvivors()==0 then endRound("SurvivorsWin") end
+ end)
+
+ -- Objective items are spread between the rooms and the loft landing.
+ for i,name in ipairs(itemOrder) do
+  local pos=({
+   Vector3.new(-39,2,-29),Vector3.new(39,2,-29),Vector3.new(39,2,29),
+   Vector3.new(-39,2,29),Vector3.new(0,14,-32)
+  })[i]
+  local obj=part(name,Vector3.new(1.4,.35,1.4),pos,i==5 and Color3.fromRGB(230,235,245) or Color3.fromRGB(190,145,70),Enum.Material.Neon)
+  obj:SetAttribute("Stage",i-1); obj:SetAttribute("Home",obj.CFrame); obj:SetAttribute("Taken",false)
+  makePrompt(obj,"Pegar",itemDisplay[i],8,.45)
+  itemObjects[name]=obj
+ end
+end
+
+
+returnItem=function(p)
+ local name=carried[p]; if not name then return end
+ local obj=itemObjects[name]
+ if obj then
+  obj:SetAttribute("Taken",false); obj.Transparency=0
+  local pr=obj:FindFirstChildOfClass("ProximityPrompt"); if pr then pr.Enabled=true end
+ end
+ carried[p]=nil; p:SetAttribute("CarriedItem","")
+end
+
+local function resetRoundWorld()
+ objectiveStage=0
+ for _,obj in pairs(itemObjects) do
+  obj:SetAttribute("Taken",false); obj.Transparency=0
+  obj.CFrame=obj:GetAttribute("Home")
+  local pr=obj:FindFirstChildOfClass("ProximityPrompt"); if pr then pr.Enabled=true end
+ end
+ for stage,d in pairs(doors) do
+  if stage=="Exit" then d.CanCollide=true; d.Transparency=0
+  else d.CanCollide=true; d.Transparency=0 end
+ end
+end
+
+local function validLOS(p,target)
+ local a=rootOf(p); local b=target
+ if not a or not b then return false end
+ local delta=b.Position-a.Position
+ local params=RaycastParams.new(); params.FilterType=Enum.RaycastFilterType.Exclude
+ params.FilterDescendantsInstances={p.Character}
+ local result=WS:Raycast(a.Position,delta,params)
+ if not result then return true end
+ if target:IsA("BasePart") then return result.Instance==target end
+ return result.Instance:IsDescendantOf(target.Parent)
+end
+
+local function onPickup(obj,p)
+ if state~="Round" or not isParticipant(p) or p==killer or escaped[p] or eliminated[p] then return end
+ local stage=obj:GetAttribute("Stage")
+ if stage~=objectiveStage then fire(p,"Notice","Esse item ainda não está disponível"); return end
+ if carried[p] then fire(p,"Notice","Você já está carregando um item"); return end
+ local root=rootOf(p)
+ if not root or (root.Position-obj.Position).Magnitude&gt;9 or not validLOS(p,obj) then return end
+ if obj:GetAttribute("Taken") then return end
+ obj:SetAttribute("Taken",true); obj.Transparency=1
+ local pr=obj:FindFirstChildOfClass("ProximityPrompt"); if pr then pr.Enabled=false end
+ carried[p]=obj.Name; p:SetAttribute("CarriedItem",obj.Name)
+ fire(p,"Notice","Item coletado: "..itemDisplay[stage+1])
+end
+
+local function useAtStation(station,p)
+ if state~="Round" or not isParticipant(p) or p==killer or escaped[p] or eliminated[p] then return end
+ local root=rootOf(p); if not root or (root.Position-station.Position).Magnitude&gt;10 then return end
+ if not validLOS(p,station) then return end
+ local stage=station:GetAttribute("Stage")
+ if stage~=objectiveStage+1 then fire(p,"Notice","Este mecanismo ainda está bloqueado"); return end
+ local expected=itemOrder[stage]
+ if carried[p]~=expected then fire(p,"Notice","Você precisa de: "..itemDisplay[stage]); return end
+ local door=doors[stage]
+ if door then door.CanCollide=false; TweenService:Create(door,TweenInfo.new(.8),{Transparency=1}):Play() end
+ carried[p]=nil; p:SetAttribute("CarriedItem","")
+ local obj=itemObjects[expected]
+ if obj then
+  obj:SetAttribute("Taken",false); obj.Transparency=0
+  local pr=obj:FindFirstChildOfClass("ProximityPrompt"); if pr then pr.Enabled=false end
+ end
+ objectiveStage=stage
+ fireAll("Objective","Etapa "..stage.." de 5 concluída")
+ if stage==4 then
+  fireAll("Notice","Encontre a Chave Branca para liberar a saída")
+ end
+end
+
+local function useWhiteKey(p)
+ if objectiveStage~=4 or carried[p]~="WhiteKey" then return false end
+ local root=rootOf(p); if not root then return false end
+ if (root.Position-doors.Exit.Position).Magnitude&gt;14 or not validLOS(p,doors.Exit) then return false end
+ doors.Exit.CanCollide=false
+ TweenService:Create(doors.Exit,TweenInfo.new(1),{Transparency=1}):Play()
+ carried[p]=nil; p:SetAttribute("CarriedItem","")
+ local obj=itemObjects.WhiteKey
+ if obj then obj:SetAttribute("Taken",false); obj.Transparency=0 end
+ noticeAll("A porta de saída foi aberta!")
+ return true
+end
+
+local function makeCutscene(participantList,chosen)
+ if cutsceneModel then cutsceneModel:Destroy() end
+ cutsceneModel=Instance.new("Model"); cutsceneModel.Name="KnifeSelectionScene"; cutsceneModel.Parent=WS
+ local sceneOffset=Vector3.new(0,300,0)
+ local tableTop=makePart(cutsceneModel,"TableTop",Vector3.new(18,1,12),CFrame.new(0,5,0),Color3.fromRGB(63,39,28),Enum.Material.WoodPlanks)
+ for i,pos in ipairs({Vector3.new(-7,2,-4),Vector3.new(7,2,-4),Vector3.new(-7,2,4),Vector3.new(7,2,4)}) do
+  makePart(cutsceneModel,"TableLeg"..i,Vector3.new(1,5,1),CFrame.new(pos),Color3.fromRGB(43,28,21),Enum.Material.Wood)
+ end
+ local n=#participantList
+ local radius=13
+ local seats={}
+ for i,p in ipairs(participantList) do
+  local angle=(i-1)*math.pi*2/n
+  local pos=Vector3.new(math.cos(angle)*radius,1.5,math.sin(angle)*radius)
+  local chair=makePart(cutsceneModel,"Chair"..i,Vector3.new(3,1,3),CFrame.new(pos),Color3.fromRGB(50,35,30),Enum.Material.Wood)
+  makePart(cutsceneModel,"ChairBack"..i,Vector3.new(3,4,.6),CFrame.new(pos+Vector3.new(0,2,-1.2)),Color3.fromRGB(45,30,25),Enum.Material.Wood)
+  seats[p]=CFrame.lookAt(pos+Vector3.new(0,2,0),Vector3.new(0,2,0))
+ end
+ local knife=makePart(cutsceneModel,"KnifeBlade",Vector3.new(7,.18,.55),CFrame.new(0,5.8,0),Color3.fromRGB(185,190,200),Enum.Material.Metal)
+ local tip=makePart(cutsceneModel,"KnifeTip",Vector3.new(.8,.18,.55),CFrame.new(3.8,5.8,0)*CFrame.Angles(0,0,math.rad(25)),Color3.fromRGB(185,190,200),Enum.Material.Metal)
+ local handle=makePart(cutsceneModel,"KnifeHandle",Vector3.new(2,.35,.8),CFrame.new(-4.2,5.8,0),Color3.fromRGB(55,25,22),Enum.Material.Wood)
+ local glow=addPointLight(knife,Color3.fromRGB(255,0,0),0,24)
+ -- Move the whole set above the map and place everyone around the same table.
+ cutsceneModel:PivotTo(cutsceneModel:GetPivot()+sceneOffset)
+ local knifeBase=CFrame.new(sceneOffset+Vector3.new(0,5.8,0))
+ for p,cf in pairs(seats) do
+  local root=rootOf(p); local hum=humanoidOf(p)
+  if root and hum then
+   root.CFrame=cf+sceneOffset
+   root.Anchored=true
+   hum.WalkSpeed=0; hum.JumpPower=0; hum.AutoRotate=false
+  end
+ end
+ -- rotate knife for 3 seconds, then decelerate exactly onto the selected participant's seat angle
+ local chosenIndex=table.find(participantList,chosen) or 1
+ local targetAngle=-(chosenIndex-1)*math.pi*2/n
+ local start=os.clock()
+ while os.clock()-start&lt;3 do
+  local t=os.clock()-start
+  local angle=t*math.rad(900)
+  knife.CFrame=knifeBase*CFrame.Angles(0,angle,0)
+  tip.CFrame=knife.CFrame*CFrame.new(3.8,0,0)
+  handle.CFrame=knife.CFrame*CFrame.new(-4.2,0,0)
+  task.wait()
+ end
+ local current=math.atan2(knife.CFrame.LookVector.X,knife.CFrame.LookVector.Z)
+ local turns=math.floor((current-targetAngle)/(math.pi*2))
+ local final=targetAngle+(turns+1)*math.pi*2
+ local initial=current
+ local duration=3
+ local t0=os.clock()
+ while os.clock()-t0&lt;duration do
+  local a=math.clamp((os.clock()-t0)/duration,0,1)
+  local eased=1-(1-a)^3
+  local angle=initial+(final-initial)*eased
+  knife.CFrame=knifeBase*CFrame.Angles(0,angle,0)
+  tip.CFrame=knife.CFrame*CFrame.new(3.8,0,0)
+  handle.CFrame=knife.CFrame*CFrame.new(-4.2,0,0)
+  task.wait()
+ end
+ knife.CFrame=knifeBase*CFrame.Angles(0,targetAngle,0)
+ tip.CFrame=knife.CFrame*CFrame.new(3.8,0,0); handle.CFrame=knife.CFrame*CFrame.new(-4.2,0,0)
+ glow.Brightness=0
+ TweenService:Create(glow,TweenInfo.new(2),{Brightness=8}):Play()
+ fireAll("KnifeSelected",chosen.UserId)
+ -- Keep everyone frozen while the client completes the red-to-black transition.
+ task.wait(2.5)
+end
+
+local function applyKillerLook(p)
+ local char=p.Character; if not char then return end
+ local root=char:FindFirstChild("HumanoidRootPart")
+ if root then
+  local aura=Instance.new("PointLight"); aura.Name="KillerRedAura"; aura.Color=Color3.fromRGB(180,0,0)
+  aura.Brightness=.7; aura.Range=12; aura.Parent=root
+ end
+ -- Knife grip/tool is added as a visual placeholder only if a Creator Store asset is configured.
+ -- Set ServerStorage.KillerKnifeAssetId to a verified catalog model asset ID to load the approved knife.
+ local id=game:GetService("ServerStorage"):GetAttribute("KillerKnifeAssetId")
+ if id then
+  local ok,asset=pcall(function() return game:GetService("InsertService"):LoadAsset(tonumber(id)) end)
+  if ok and asset then
+   local tool=asset:FindFirstChildWhichIsA("Tool",true)
+   if tool then tool.Parent=p.Backpack else asset:Destroy() end
+  end
+ end
+end
+
+endRound=function(result)
+ if state~="Round" and state~="Cutscene" and state~="Reveal" then return end
+ setState("Ending")
+ for p in pairs(participants) do
+  if p.Parent==Players then
+   if p==killer then fire(p,"RoundResult",result=="KillerWin" and "Vitória do Killer" or "Derrota")
+   elseif escaped[p] then fire(p,"RoundResult","Você escapou!")
+   elseif result=="SurvivorsWin" or result=="TimeUp" then fire(p,"RoundResult","Vitória dos sobreviventes!")
+   else fire(p,"RoundResult","Derrota") end
+   p:SetAttribute("InRound",false); p:SetAttribute("Role","")
+   if carried[p] then returnItem(p) end
+  end
+ end
+ task.wait(5)
+ for p in pairs(participants) do if p.Parent==Players then p:LoadCharacter() end end
+ participants={}; escaped={}; eliminated={}; hitCount={}; carried={}; killer=nil
+ resetRoundWorld()
+ if cutsceneModel then cutsceneModel:Destroy(); cutsceneModel=nil end
+ setState("Lobby")
+end
+
+local function startRound()
+ if state~="QueueCountdown" or playerCount(queue)&lt;MIN_PLAYERS or #Players:GetPlayers()&lt;MIN_PLAYERS then
+  setState("Lobby"); return
+ end
+ roundToken+=1; local token=roundToken
+ participants={}
+ for p in pairs(queue) do if p.Parent==Players then participants[p]=true end end
+ queue={}
+ if playerCount(participants)&lt;MIN_PLAYERS then setState("Lobby"); return end
+ local list={}
+ for p in pairs(participants) do table.insert(list,p) end
+ table.sort(list,function(a,b) return a.UserId&lt;b.UserId end)
+ killer=list[math.random(1,#list)]
+ escaped={}; eliminated={}; hitCount={}; carried={}
+ resetRoundWorld()
+ for p in pairs(participants) do
+  p:SetAttribute("InRound",true); p:SetAttribute("Role",p==killer and "Killer" or "Survivor")
+  p:SetAttribute("CarriedItem",""); p:SetAttribute("KnifeHits",0)
+ end
+ setState("Cutscene")
+ fireAll("QueueUpdate",{count=0,names={}})
+ fireAll("CutsceneStart",{killerId=killer.UserId,participants=(function()
+  local ids={} for p in pairs(participants) do table.insert(ids,p.UserId) end return ids
+ end)()})
+ makeCutscene(list,killer)
+ if token~=roundToken then return end
+ setState("Reveal")
+ for p in pairs(participants) do
+  if p.Parent==Players then
+   p:LoadCharacter()
+   local character=p.Character
+   if not character then
+    character=p.CharacterAdded:Wait()
+   end
+   local root=character:WaitForChild("HumanoidRootPart",10)
+   local hum=character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid",10)
+   if root then
+    root.Anchored=true
+    local spawn=map:FindFirstChild(p==killer and "KillerHold" or "SurvivorSpawn")
+    if spawn then root.CFrame=spawn.CFrame+Vector3.new(0,4,0) end
+   end
+   if hum then hum.WalkSpeed=0; hum.JumpPower=0; hum.AutoRotate=false end
+  end
+ end
+ for p in pairs(participants) do
+  if p.Parent==Players and p==killer then applyKillerLook(p) end
+ end
+ setState("Round")
+ fireAll("RoundStart",{killerId=killer.UserId,duration=ROUND_TIME})
+ for p in pairs(participants) do
+  fire(p,"Role",p==killer and "KILLER" or "SOBREVIVENTE")
+  local root=rootOf(p); local hum=humanoidOf(p)
+  if root then root.Anchored=false end
+  if hum then
+   hum.WalkSpeed=(p==killer and 15 or 14)
+   hum.JumpPower=50
+   hum.AutoRotate=true
+  end
+ end
+ task.spawn(function()
+  for t=15,1,-1 do
+   if state~="Round" or token~=roundToken then return end
+   fireAll("KillerReveal",t); task.wait(1)
+  end
+  if state~="Round" or token~=roundToken then return end
+  local root=rootOf(killer); local spawn=map:FindFirstChild("KillerSpawn")
+  if root and spawn then root.CFrame=spawn.CFrame+Vector3.new(0,4,0) end
+  fireAll("KillerReveal",0)
+ end)
+ task.spawn(function()
+  for t=ROUND_TIME,0,-1 do
+   if state~="Round" or token~=roundToken then return end
+   fireAll("Timer",t); task.wait(1)
+  end
+  if state=="Round" and token==roundToken then endRound("TimeUp") end
+ end)
+ task.spawn(function()
+  while state=="Round" and token==roundToken do
+   if #aliveSurvivors()==0 then endRound("KillerWin"); return end
+   task.wait(1)
+  end
+ end)
+end
+
+local function startQueueCountdown()
+ if state~="Lobby" or playerCount(queue)&lt;MIN_PLAYERS then return end
+ setState("QueueCountdown")
+ local token=roundToken
+ task.spawn(function()
+  for t=QUEUE_TIME,0,-1 do
+   if state~="QueueCountdown" or token~=roundToken then return end
+   if playerCount(queue)&lt;MIN_PLAYERS then
+    setState("Lobby"); fireAll("QueueTimer",nil); return
+   end
+   local names={}
+   for p in pairs(queue) do if p.Parent==Players then table.insert(names,p.DisplayName) end end
+   table.sort(names)
+   fireAll("QueueTimer",t); fireAll("QueueUpdate",{count=playerCount(queue),names=names})
+   task.wait(1)
+  end
+  startRound()
+ end)
+end
+
+Request.OnServerInvoke=function(p,action)
+ if action=="Play" then
+  if (state~="Lobby" and state~="QueueCountdown") or #Players:GetPlayers()&lt;MIN_PLAYERS then return false end
+  if not queue[p] then queue[p]=true end
+  local names={}
+  for q in pairs(queue) do if q.Parent==Players then table.insert(names,q.DisplayName) end end
+  table.sort(names)
+  fireAll("QueueUpdate",{count=playerCount(queue),names=names})
+  if state=="Lobby" and playerCount(queue)&gt;=MIN_PLAYERS then startQueueCountdown() end
+  return true
+ elseif action=="Spectate" then
+  if state~="Round" then return false end
+  local ids={}
+  for _,s in ipairs(aliveSurvivors()) do table.insert(ids,s.UserId) end
+  fire(p,"SpectatorTargets",ids); return true
+ elseif action=="UseItem" then
+  local name=carried[p]
+  if not name then fire(p,"Notice","Você não está carregando um item"); return false end
+  if name=="WhiteKey" then
+   if not useWhiteKey(p) then fire(p,"Notice","Use a Chave Branca perto da saída"); return false end
+  else
+   local station=objectiveStations[objectiveStage+1]
+   if not station then return false end
+   useAtStation(station,p)
+  end
+  return true
+ elseif action=="Attack" then
+  if state~="Round" or p~=killer or not isParticipant(p) then return false end
+  local now=os.clock()
+  if lastAttack[p] and now-lastAttack[p]&lt;1.35 then return false end
+  lastAttack[p]=now
+  local root=rootOf(p); if not root then return false end
+  local best,bestDistance
+  for _,target in ipairs(aliveSurvivors()) do
+   local tr=rootOf(target); local h=humanoidOf(target)
+   if tr and h and (tr.Position-root.Position).Magnitude&lt;=8 and validLOS(p,tr) then
+    local d=(tr.Position-root.Position).Magnitude
+    if not bestDistance or d&lt;bestDistance then best,bestDistance=target,d end
+   end
+  end
+  if best then
+   hitCount[best]=(hitCount[best] or 0)+1
+   fire(best,"HitEffect",true)
+   if hitCount[best]&gt;=3 then
+    eliminated[best]=true
+    if carried[best] then returnItem(best) end
+    local h=humanoidOf(best); if h then h.Health=0 end
+    fire(best,"RoundResult","Você foi eliminado"); updateSpectators()
+   else
+    local h=humanoidOf(best); if h then h:TakeDamage(33.34) end
+   end
+  end
+  return true
+ end
+ return false
+end
+
+local function connectPlayer(p)
+ p:SetAttribute("InRound",false); p:SetAttribute("Role",""); p:SetAttribute("CarriedItem","")
+ p.CharacterAdded:Connect(function(char)
+  local hum=char:WaitForChild("Humanoid",10)
+  if hum then
+   hum.WalkSpeed=(p:GetAttribute("Role")=="Killer" and 15 or 14)
+   hum.Died:Connect(function()
+    if isParticipant(p) and p~=killer and not escaped[p] then
+     eliminated[p]=true
+     if carried[p] then returnItem(p) end
+     updateSpectators()
+     if #aliveSurvivors()==0 then endRound("KillerWin") end
+    elseif p==killer and isParticipant(p) then
+     endRound("SurvivorsWin")
+    end
+   end)
+  end
+ end)
+end
+
+buildMap()
+for _,obj in pairs(itemObjects) do
+ local pr=obj:FindFirstChildOfClass("ProximityPrompt")
+ if pr then pr.Triggered:Connect(function(p) onPickup(obj,p) end) end
+end
+for stage,station in pairs(objectiveStations) do
+ local pr=station:FindFirstChildOfClass("ProximityPrompt")
+ if pr then pr.Triggered:Connect(function(p) useAtStation(station,p) end) end
+end
+for _,p in ipairs(Players:GetPlayers()) do connectPlayer(p) end
+Players.PlayerAdded:Connect(connectPlayer)
+Players.PlayerRemoving:Connect(function(p)
+ queue[p]=nil
+ if participants[p] then
+  participants[p]=nil
+  if p==killer then endRound("SurvivorsWin") else updateSpectators() end
+  if state=="Round" and #aliveSurvivors()==0 then endRound("KillerWin") end
+ end
+end)
+setState("Lobby")
+</ProtectedString></Properties></Item></Item>
+<Item class="StarterPlayer"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="LocalScript"><Properties><string name="Name">HorrorGameClient</string><ProtectedString name="Source">-- NIGHT SHIFT | Client UI, camera reference, cutscene presentation and spectator camera
+local Players=game:GetService("Players")
+local RS=game:GetService("ReplicatedStorage")
+local TweenService=game:GetService("TweenService")
+local UIS=game:GetService("UserInputService")
+local SoundService=game:GetService("SoundService")
+local player=Players.LocalPlayer
+local remotes=RS:WaitForChild("HorrorRemotes")
+local Event=remotes:WaitForChild("Event")
+local Request=remotes:WaitForChild("Request")
+local gui=Instance.new("ScreenGui"); gui.Name="NightShiftUI"; gui.ResetOnSpawn=false; gui.IgnoreGuiInset=true; gui.Parent=player:WaitForChild("PlayerGui")
+
+local function label(name,text,size,pos,width)
+ local l=Instance.new("TextLabel"); l.Name=name; l.Text=text; l.Font=Enum.Font.GothamBold
+ l.TextSize=size; l.TextColor3=Color3.fromRGB(245,235,235); l.TextStrokeColor3=Color3.new(0,0,0)
+ l.TextStrokeTransparency=.15; l.BackgroundTransparency=1; l.Size=UDim2.new(width or .5,0,.06,0)
+ l.Position=pos; l.Visible=false; l.Parent=gui; return l
+end
+local function tw(o,props,d)
+ TweenService:Create(o,TweenInfo.new(d or .45,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),props):Play()
+end
+local function show(l,on)
+ l.Visible=true; tw(l,{TextTransparency=on and 0 or 1,TextStrokeTransparency=on and .15 or 1},.45)
+ if not on then task.delay(.5,function() l.Visible=false end) end
+end
+local function makeButton(name,caption,pos,size)
+ local b=Instance.new("TextButton"); b.Name=name; b.Text=caption; b.Font=Enum.Font.GothamBlack
+ b.TextSize=19; b.TextColor3=Color3.fromRGB(255,240,240); b.BackgroundColor3=Color3.fromRGB(135,29,35)
+ b.Size=size; b.Position=pos; b.AutoButtonColor=false; b.BackgroundTransparency=.27; b.Parent=gui
+ local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,8); c.Parent=b
+ local s=Instance.new("UIStroke"); s.Color=Color3.fromRGB(190,165,145); s.Transparency=.28; s.Thickness=1.6; s.Parent=b
+ local base=size
+ b.MouseEnter:Connect(function() tw(b,{BackgroundColor3=Color3.fromRGB(180,42,48),Size=base+UDim2.fromOffset(4,2)},.15) end)
+ b.MouseLeave:Connect(function() tw(b,{BackgroundColor3=Color3.fromRGB(135,29,35),Size=base},.15) end)
+ return b
+end
+local title=label("Title","NIGHT SHIFT",40,UDim2.fromScale(.055,.20))
+local insufficient=label("Insufficient","Jogadores insuficientes",20,UDim2.fromScale(.055,.34),.55)
+local timer=label("Timer","",23,UDim2.fromScale(.25,.025))
+local notice=label("Notice","",18,UDim2.fromScale(.25,.89))
+local queueLabel=label("Queue","",15,UDim2.fromScale(.15,.76),.7)
+local reveal=label("KillerReveal","",15,UDim2.fromScale(.68,.035),.3)
+local specLabel=label("SpectatorLabel","",16,UDim2.fromScale(.25,.76))
+local play=makeButton("Play","PLAY",UDim2.new(.055,0,.40,0),UDim2.fromOffset(270,64))
+local settings=makeButton("Settings","CONFIGURAÇÕES",UDim2.new(.055,0,.51,0),UDim2.fromOffset(270,64))
+local spectate=makeButton("Spectate","ESPECTAR",UDim2.new(.055,0,.62,0),UDim2.fromOffset(270,64))
+local panel=Instance.new("Frame"); panel.Name="SettingsPanel"; panel.Size=UDim2.fromOffset(300,125)
+panel.Position=UDim2.new(.055,0,.72,0); panel.BackgroundColor3=Color3.fromRGB(20,20,23); panel.Visible=false; panel.Parent=gui
+Instance.new("UICorner",panel).CornerRadius=UDim.new(0,8)
+local ps=Instance.new("UIStroke",panel); ps.Color=Color3.fromRGB(130,35,40); ps.Thickness=2
+local vl=Instance.new("TextLabel"); vl.BackgroundTransparency=1; vl.Text="VOLUME"; vl.Font=Enum.Font.GothamBold
+vl.TextColor3=Color3.new(1,1,1); vl.Size=UDim2.new(1,0,0,36); vl.Parent=panel
+local slider=Instance.new("TextButton"); slider.Text=""; slider.Size=UDim2.new(.8,0,0,12)
+slider.Position=UDim2.new(.1,0,.58,0); slider.BackgroundColor3=Color3.fromRGB(80,80,85); slider.Parent=panel
+local fill=Instance.new("Frame"); fill.Size=UDim2.new(1,0,1,0); fill.BackgroundColor3=Color3.fromRGB(180,40,45); fill.Parent=slider
+local dragging=false
+local function setVolume(x)
+ local v=math.clamp((x-slider.AbsolutePosition.X)/slider.AbsoluteSize.X,0,1)
+ fill.Size=UDim2.new(v,0,1,0); SoundService.Volume=v
+end
+slider.InputBegan:Connect(function(i)
+ if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then dragging=true; setVolume(i.Position.X) end
+end)
+UIS.InputChanged:Connect(function(i)
+ if dragging and (i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch) then setVolume(i.Position.X) end
+end)
+UIS.InputEnded:Connect(function(i)
+ if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then dragging=false end
+end)
+
+local black=Instance.new("Frame"); black.Name="Fade"; black.Size=UDim2.fromScale(1,1); black.BackgroundColor3=Color3.new(0,0,0)
+black.BackgroundTransparency=1; black.ZIndex=50; black.Parent=gui
+local red=Instance.new("Frame"); red.Name="RedVignette"; red.Size=UDim2.fromScale(1,1)
+red.BackgroundColor3=Color3.fromRGB(130,0,0); red.BackgroundTransparency=1; red.ZIndex=40; red.Parent=gui
+local attack=makeButton("Attack","ATACAR",UDim2.new(.82,0,.82,0),UDim2.fromOffset(135,55)); attack.Visible=false
+local use=makeButton("UseItem","USAR ITEM",UDim2.new(.66,0,.82,0),UDim2.fromOffset(135,55)); use.Visible=false
+local prev=makeButton("Prev","◀",UDim2.new(.35,0,.84,0),UDim2.fromOffset(55,45)); prev.Visible=false
+local next=makeButton("Next","▶",UDim2.new(.61,0,.84,0),UDim2.fromOffset(55,45)); next.Visible=false
+
+local function fade(toBlack)
+ tw(black,{BackgroundTransparency=toBlack and 0 or 1},.65); task.wait(.7)
+end
+local cameraMode="menu"
+local selectionTransitionDone=false
+local function menuCamera()
+ cameraMode="menu"
+ local marker=workspace:FindFirstChild("Câmera")
+ if marker and marker:IsA("BasePart") then
+  workspace.CurrentCamera.CameraType=Enum.CameraType.Scriptable
+  workspace.CurrentCamera.CFrame=marker.CFrame
+ end
+end
+local function normalCamera()
+ cameraMode="game"
+ local cam=workspace.CurrentCamera; cam.CameraType=Enum.CameraType.Custom
+ local char=player.Character; local hum=char and char:FindFirstChildOfClass("Humanoid")
+ if hum then cam.CameraSubject=hum end
+end
+local function menuVisible(v)
+ title.Visible=v; play.Visible=v; settings.Visible=v; spectate.Visible=v
+ if v then menuCamera() end
+end
+
+local targets={}; local targetIndex=1
+local function showTarget()
+ if #targets==0 then specLabel.Text="Nenhum sobrevivente disponível"; show(specLabel,true); return end
+ targetIndex=(targetIndex-1)%#targets+1
+ local target=Players:GetPlayerByUserId(targets[targetIndex])
+ if target and target.Character then
+  local h=target.Character:FindFirstChildOfClass("Humanoid")
+  if h then workspace.CurrentCamera.CameraType=Enum.CameraType.Custom; workspace.CurrentCamera.CameraSubject=h end
+  specLabel.Text="ESPECTANDO: "..target.DisplayName; show(specLabel,true)
+ end
+end
+
+play.MouseButton1Click:Connect(function()
+ if #Players:GetPlayers()&lt;2 then
+  insufficient.Text="Jogadores insuficientes"
+  show(insufficient,true)
+  task.delay(3,function() show(insufficient,false) end)
+  return
+ end
+ show(insufficient,false)
+ local ok=false; pcall(function() ok=Request:InvokeServer("Play") end)
+ if ok then task.spawn(function() fade(true); menuVisible(false); fade(false) end) end
+end)
+settings.MouseButton1Click:Connect(function() panel.Visible=not panel.Visible end)
+spectate.MouseButton1Click:Connect(function()
+ local ok=false; pcall(function() ok=Request:InvokeServer("Spectate") end)
+ if ok then menuVisible(false); prev.Visible=true; next.Visible=true; showTarget() end
+end)
+attack.MouseButton1Click:Connect(function() Request:InvokeServer("Attack") end)
+use.MouseButton1Click:Connect(function() Request:InvokeServer("UseItem") end)
+prev.MouseButton1Click:Connect(function() if #targets&gt;0 then targetIndex=(targetIndex-2)%#targets+1; showTarget() end end)
+next.MouseButton1Click:Connect(function() if #targets&gt;0 then targetIndex=targetIndex%#targets+1; showTarget() end end)
+
+Event.OnClientEvent:Connect(function(kind,data)
+ if kind=="State" then
+  if data=="Lobby" then
+   menuVisible(true); attack.Visible=false; use.Visible=false; prev.Visible=false; next.Visible=false
+   show(specLabel,false); show(timer,false); show(reveal,false)
+  elseif data=="Round" then
+   if player:GetAttribute("InRound") then menuVisible(false) else menuVisible(true) end
+  end
+ elseif kind=="QueueUpdate" then
+  local count=data and data.count or 0
+  insufficient.Text="Jogadores insuficientes"
+  queueLabel.Text="NA FILA ("..count.."): "..table.concat(data and data.names or {},", ")
+  show(queueLabel,count&gt;0)
+ elseif kind=="QueueTimer" then
+  if data~=nil then timer.Text=tostring(data); show(timer,true) else show(timer,false) end
+ elseif kind=="Notice" then
+  notice.Text=tostring(data); show(notice,true); task.delay(2.4,function() show(notice,false) end)
+ elseif kind=="CutsceneStart" then
+  cameraMode="cinematic"
+  selectionTransitionDone=false
+  menuVisible(false); attack.Visible=false; use.Visible=false
+  prev.Visible=false; next.Visible=false
+  red.BackgroundTransparency=1
+  task.spawn(function()
+   fade(true)
+   local cam=workspace.CurrentCamera
+   cam.CameraType=Enum.CameraType.Scriptable
+   local scene=workspace:WaitForChild("KnifeSelectionScene",12)
+   if scene then
+    local tablePart=scene:WaitForChild("TableTop",5)
+    if tablePart then
+     local focus=tablePart.Position
+     local cameraPosition=focus+Vector3.new(0,20,42)
+     cam.FieldOfView=60
+     cam.CFrame=CFrame.lookAt(cameraPosition,focus)
+    end
+   end
+   fade(false)
+  end)
+ elseif kind=="KnifeSelected" then
+  -- This is the exact selection sent by the server; now play the red-to-black transition.
+  local selected=Players:GetPlayerByUserId(data)
+  if selected then notice.Text=selected.DisplayName.." foi escolhido"; show(notice,true) end
+  task.spawn(function()
+   red.BackgroundTransparency=1
+   tw(red,{BackgroundTransparency=.04},1.6)
+   task.wait(1.65)
+   fade(true)
+   selectionTransitionDone=true
+  end)
+ elseif kind=="RoundStart" then
+  timer.Text="08:00"; show(timer,true)
+  task.spawn(function()
+   while not selectionTransitionDone do task.wait() end
+   cameraMode="game"
+   normalCamera()
+   red.BackgroundTransparency=1
+   fade(false)
+  end)
+ elseif kind=="KillerReveal" then
+  if data&gt;0 then reveal.Text=data.." segundos até o Killer aparecer"; show(reveal,true)
+  else show(reveal,false) end
+ elseif kind=="Timer" then
+  timer.Text=string.format("%02d:%02d",math.floor(data/60),data%60); show(timer,true)
+ elseif kind=="Role" then
+  attack.Visible=(data=="KILLER"); use.Visible=(data=="SOBREVIVENTE")
+ elseif kind=="HitEffect" then
+  tw(red,{BackgroundTransparency=.48},.25)
+  task.delay(2,function() tw(red,{BackgroundTransparency=1},1) end)
+ elseif kind=="RoundResult" then
+  notice.Text=tostring(data); show(notice,true); attack.Visible=false; use.Visible=false
+ elseif kind=="SpectatorTargets" then
+  targets=data or {}; targetIndex=1; prev.Visible=true; next.Visible=true; showTarget()
+ end
+end)
+
+player.CharacterAdded:Connect(function()
+ task.wait(.35)
+ -- A respawn during the selection scene must not switch back to the normal camera.
+ if cameraMode=="game" then
+  normalCamera()
+ elseif cameraMode=="menu" then
+  menuCamera()
+ end
+end)
+task.defer(function()
+ menuCamera()
+end)
+</ProtectedString></Properties></Item></Item></Item>
+<Item class="Lighting"><Properties><string name="Name">Lighting</string><float name="Brightness">1.1</float><float name="ClockTime">0.3</float><string name="Ambient">0.07, 0.07, 0.10</string></Properties></Item>
+</roblox>
