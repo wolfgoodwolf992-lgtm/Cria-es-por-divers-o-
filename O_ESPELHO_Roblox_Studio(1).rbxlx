@@ -1,0 +1,462 @@
+<?xml version='1.0' encoding='utf-8'?>
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="4"><Item class="DataModel"><Properties><string name="Name">O ESPELHO</string></Properties><Item class="Workspace"><Properties /></Item><Item class="ServerScriptService"><Properties /><Item class="Script"><Properties><string name="Name">OESPELHO_Server</string><ProtectedString name="Source">
+-- O ESPELHO | Servidor
+-- Cria o cenário fechado e os limites do mapa. Os sustos são locais por jogador.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+local Workspace = game:GetService("Workspace")
+
+local old = Workspace:FindFirstChild("OESPELHO_World")
+if old then old:Destroy() end
+
+local world = Instance.new("Folder")
+world.Name = "OESPELHO_World"
+world.Parent = Workspace
+
+local function part(name, size, cf, color, material, parent)
+    local p = Instance.new("Part")
+    p.Name = name
+    p.Size = size
+    p.CFrame = cf
+    p.Anchored = true
+    p.CanCollide = true
+    p.Color = color
+    p.Material = material or Enum.Material.SmoothPlastic
+    p.TopSurface = Enum.SurfaceType.Smooth
+    p.BottomSurface = Enum.SurfaceType.Smooth
+    p.Parent = parent or world
+    return p
+end
+
+local white = Color3.fromRGB(245, 245, 242)
+part("Chao", Vector3.new(120, 2, 120), CFrame.new(0, -1, 0), white)
+part("Teto", Vector3.new(120, 2, 120), CFrame.new(0, 31, 0), white)
+part("Parede_Esquerda", Vector3.new(2, 32, 120), CFrame.new(-60, 15, 0), white)
+part("Parede_Direita", Vector3.new(2, 32, 120), CFrame.new(60, 15, 0), white)
+part("Parede_Fundo", Vector3.new(120, 32, 2), CFrame.new(0, 15, 60), white)
+part("Parede_Espelho", Vector3.new(120, 32, 2), CFrame.new(0, 15, -60), white)
+
+-- Moldura e superfície escura: a imagem do espelho é renderizada localmente.
+local frame = part("Moldura_Espelho", Vector3.new(34, 21, 0.8), CFrame.new(0, 15, -58.75), Color3.fromRGB(35, 35, 38), Enum.Material.Metal)
+frame.CanCollide = false
+local mirror = part("Mirror", Vector3.new(32.8, 19.8, 0.15), CFrame.new(0, 15, -58.25), Color3.fromRGB(8, 10, 13), Enum.Material.Glass)
+mirror.Transparency = 0.18
+mirror.Reflectance = 0.05
+mirror.CanCollide = false
+
+local spawn = Instance.new("SpawnLocation")
+spawn.Name = "Inicio"
+spawn.Size = Vector3.new(8, 1, 8)
+spawn.CFrame = CFrame.new(0, 0.5, 22)
+spawn.Anchored = true
+spawn.Neutral = true
+spawn.Transparency = 1
+spawn.CanCollide = true
+spawn.Parent = world
+
+-- Barreiras invisíveis para impedir que o jogador deixe a sala.
+local bounds = Instance.new("Folder")
+bounds.Name = "Limites"
+bounds.Parent = world
+local function barrier(name, size, cf)
+    local b = part(name, size, cf, white, Enum.Material.SmoothPlastic, bounds)
+    b.Transparency = 1
+    b.CanCollide = true
+end
+barrier("Limite_Norte", Vector3.new(124, 40, 3), CFrame.new(0, 15, -62))
+barrier("Limite_Sul", Vector3.new(124, 40, 3), CFrame.new(0, 15, 62))
+barrier("Limite_Leste", Vector3.new(3, 40, 124), CFrame.new(62, 15, 0))
+barrier("Limite_Oeste", Vector3.new(3, 40, 124), CFrame.new(-62, 15, 0))
+barrier("Limite_Cima", Vector3.new(124, 3, 124), CFrame.new(0, 35, 0))
+
+Lighting.ClockTime = 14
+Lighting.Brightness = 2
+Lighting.Ambient = Color3.fromRGB(185, 185, 185)
+Lighting.OutdoorAmbient = Color3.fromRGB(190, 190, 190)
+Lighting.ColorShift_Top = Color3.fromRGB(255, 255, 255)
+Lighting.FogEnd = 100000
+Lighting.GlobalShadows = true
+
+local atmosphere = Lighting:FindFirstChild("EspelhoAtmosphere") or Instance.new("Atmosphere")
+atmosphere.Name = "EspelhoAtmosphere"
+atmosphere.Density = 0.12
+atmosphere.Offset = 0.1
+atmosphere.Color = Color3.fromRGB(230, 230, 230)
+atmosphere.Decay = Color3.fromRGB(180, 180, 180)
+atmosphere.Parent = Lighting
+
+local remote = ReplicatedStorage:FindFirstChild("OESPELHO_Event")
+if not remote then
+    remote = Instance.new("RemoteEvent")
+    remote.Name = "OESPELHO_Event"
+    remote.Parent = ReplicatedStorage
+end
+
+-- Mantém os personagens dentro da área útil mesmo após respawn/teleporte.
+local function setupPlayer(player)
+    player.CharacterAdded:Connect(function(character)
+        local root = character:WaitForChild("HumanoidRootPart", 10)
+        if root then
+            task.wait(0.2)
+            if root.Position.Y &lt; -5 or math.abs(root.Position.X) &gt; 55 or math.abs(root.Position.Z) &gt; 55 then
+                root.CFrame = CFrame.new(0, 4, 22)
+            end
+        end
+    end)
+end
+Players.PlayerAdded:Connect(setupPlayer)
+for _, p in ipairs(Players:GetPlayers()) do setupPlayer(p) end
+</ProtectedString></Properties></Item></Item><Item class="StarterPlayer"><Properties /><Item class="StarterPlayerScripts"><Properties /><Item class="LocalScript"><Properties><string name="Name">OESPELHO_Client</string><ProtectedString name="Source">
+-- O ESPELHO | Cliente
+-- Eventos, interface, sons e anomalias são independentes para cada jogador.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
+local player = Players.LocalPlayer
+local remote = ReplicatedStorage:WaitForChild("OESPELHO_Event")
+local world = workspace:WaitForChild("OESPELHO_World")
+local mirror = world:WaitForChild("Mirror")
+
+local rng = Random.new()
+local started = os.clock()
+local looking = false
+local lastLook = os.clock()
+local creatureLevel = 0
+local creatureVisible = false
+local eventBusy = false
+local currentText = nil
+local baseBrightness = Lighting.Brightness
+
+-- Interface mínima no próprio espelho.
+local surface = Instance.new("SurfaceGui")
+surface.Name = "Espelho_Imagem"
+surface.Adornee = mirror
+surface.Face = Enum.NormalId.Back
+surface.CanvasSize = Vector2.new(1000, 600)
+surface.LightInfluence = 0
+surface.AlwaysOnTop = false
+surface.Parent = player:WaitForChild("PlayerGui")
+
+local viewport = Instance.new("ViewportFrame")
+viewport.Name = "Reflexo"
+viewport.Size = UDim2.fromScale(1, 1)
+viewport.BackgroundColor3 = Color3.fromRGB(9, 10, 12)
+viewport.BackgroundTransparency = 0
+viewport.BorderSizePixel = 0
+viewport.Parent = surface
+
+local camera = Instance.new("Camera")
+camera.FieldOfView = 42
+camera.Parent = viewport
+viewport.CurrentCamera = camera
+
+local scene = Instance.new("WorldModel")
+scene.Parent = viewport
+
+local back = Instance.new("Part")
+back.Anchored = true
+back.Size = Vector3.new(80, 50, 1)
+back.CFrame = CFrame.new(0, 0, -12)
+back.Color = Color3.fromRGB(17, 18, 21)
+back.Material = Enum.Material.SmoothPlastic
+back.Parent = scene
+
+local floor = Instance.new("Part")
+floor.Anchored = true
+floor.Size = Vector3.new(80, 1, 80)
+floor.CFrame = CFrame.new(0, -12, 0)
+floor.Color = Color3.fromRGB(28, 29, 31)
+floor.Parent = scene
+
+local function makeFigure()
+    local model = Instance.new("Model")
+    model.Name = "A_Presenca"
+    model.Parent = scene
+    local function block(name, size, cf)
+        local p = Instance.new("Part")
+        p.Name = name
+        p.Anchored = true
+        p.CanCollide = false
+        p.Size = size
+        p.CFrame = cf
+        p.Color = Color3.fromRGB(2, 2, 3)
+        p.Material = Enum.Material.SmoothPlastic
+        p.Parent = model
+        return p
+    end
+    local root = block("Corpo", Vector3.new(2.8, 6.8, 1.2), CFrame.new(0, -2, -7))
+    local head = block("Cabeca", Vector3.new(2.1, 2.1, 1.7), CFrame.new(0, 2.4, -7))
+    head.Shape = Enum.PartType.Ball
+    local arm1 = block("Braco_E", Vector3.new(0.65, 5, 0.7), CFrame.new(-1.8, -2.3, -7))
+    local arm2 = block("Braco_D", Vector3.new(0.65, 5, 0.7), CFrame.new(1.8, -2.3, -7))
+    return model, {root, head, arm1, arm2}
+end
+local figure, figureParts = makeFigure()
+figure.Parent = scene
+figure:PivotTo(CFrame.new(0, -40, -8))
+
+local avatarModel
+local avatarParts = {}
+local avatarRoot
+local function createAvatar()
+    if avatarModel then avatarModel:Destroy() end
+    table.clear(avatarParts)
+    local character = player.Character
+    if not character then return end
+    character.Archivable = true
+    local clone = character:Clone()
+    clone.Name = "Seu_Reflexo"
+    for _, obj in ipairs(clone:GetDescendants()) do
+        if obj:IsA("Script") or obj:IsA("LocalScript") then obj:Destroy() end
+        if obj:IsA("BasePart") then
+            obj.Anchored = true
+            obj.CanCollide = false
+            obj.CastShadow = false
+            table.insert(avatarParts, obj)
+        end
+    end
+    local hum = clone:FindFirstChildOfClass("Humanoid")
+    if hum then hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end
+    clone.Parent = scene
+    avatarModel = clone
+    avatarRoot = character:FindFirstChild("HumanoidRootPart")
+end
+player.CharacterAdded:Connect(function()
+    task.wait(1)
+    createAvatar()
+end)
+if player.Character then task.defer(createAvatar) end
+
+-- Câmera do reflexo: avatar em posição frontal, criatura atrás dele.
+camera.CFrame = CFrame.lookAt(Vector3.new(0, 1, 18), Vector3.new(0, 0, -3))
+
+local screen = Instance.new("ScreenGui")
+screen.Name = "OESPELHO_UI"
+screen.ResetOnSpawn = false
+screen.IgnoreGuiInset = true
+screen.Parent = player:WaitForChild("PlayerGui")
+local message = Instance.new("TextLabel")
+message.Name = "Sussurro"
+message.AnchorPoint = Vector2.new(0.5, 0.5)
+message.Position = UDim2.fromScale(0.5, 0.82)
+message.Size = UDim2.fromScale(0.8, 0.08)
+message.BackgroundTransparency = 1
+message.TextColor3 = Color3.fromRGB(225, 225, 225)
+message.TextTransparency = 1
+message.TextStrokeTransparency = 0.65
+message.Font = Enum.Font.Gotham
+message.TextScaled = true
+message.Parent = screen
+
+local function whisper(text, duration)
+    message.Text = text
+    message.TextTransparency = 1
+    TweenService:Create(message, TweenInfo.new(0.8), {TextTransparency = 0.08}):Play()
+    task.delay(duration or 4, function()
+        TweenService:Create(message, TweenInfo.new(1.2), {TextTransparency = 1}):Play()
+    end)
+end
+
+-- Sons posicionais locais. IDs podem ser substituídos por áudio próprio publicado no Roblox.
+local soundIds = {
+    "rbxassetid://9112854440",
+    "rbxassetid://9120386436",
+    "rbxassetid://9043887091",
+    "rbxassetid://1837635121"
+}
+local function playUnease()
+    local s = Instance.new("Sound")
+    s.SoundId = soundIds[rng:NextInteger(1, #soundIds)]
+    s.Volume = rng:NextNumber(0.08, 0.24)
+    s.PlaybackSpeed = rng:NextNumber(0.72, 1.08)
+    s.RollOffMode = Enum.RollOffMode.InverseTapered
+    s.Parent = SoundService
+    s:Play()
+    s.Ended:Connect(function() s:Destroy() end)
+    task.delay(9, function() if s.Parent then s:Destroy() end end)
+end
+
+local messages = {
+    "NÃO OLHE PARA TRÁS.", "EU CONSIGO TE VER.", "VOCÊ NÃO ESTÁ SOZINHO.",
+    "OLHE NOVAMENTE.", "ELE ESTÁ MAIS PERTO.", "VOCÊ NÃO DEVERIA ESTAR AQUI.",
+    "VOCÊ DEMOROU PARA PERCEBER.", "NÃO É ASSIM QUE VOCÊ SE MOVE.",
+    "O REFLEXO ESTÁ APRENDENDO.", "TEM ALGUÉM NO LUGAR ERRADO."
+}
+
+local function showCreature(level)
+    creatureLevel = math.clamp(level or creatureLevel + 1, 1, 5)
+    creatureVisible = true
+    local z = -7 + creatureLevel * 1.15
+    figure:PivotTo(CFrame.new(rng:NextNumber(-7, 7), rng:NextNumber(-1, 1), z))
+end
+local function hideCreature()
+    creatureVisible = false
+    figure:PivotTo(CFrame.new(0, -45, -8))
+end
+
+local function flicker()
+    local old = Lighting.Brightness
+    for i = 1, rng:NextInteger(4, 9) do
+        Lighting.Brightness = rng:NextNumber(0.08, 0.65)
+        Lighting.Ambient = Color3.fromRGB(30, 30, 35)
+        task.wait(rng:NextNumber(0.05, 0.17))
+        Lighting.Brightness = old
+        Lighting.Ambient = Color3.fromRGB(185, 185, 185)
+        task.wait(rng:NextNumber(0.04, 0.2))
+    end
+end
+local function blackout()
+    local old = Lighting.Brightness
+    Lighting.Brightness = 0.08
+    Lighting.Ambient = Color3.fromRGB(4, 4, 7)
+    task.wait(rng:NextNumber(2, 4))
+    for i = 1, 12 do
+        Lighting.Brightness = 0.08 + (old - 0.08) * (i / 12)
+        task.wait(0.16)
+    end
+    Lighting.Ambient = Color3.fromRGB(185, 185, 185)
+end
+
+local function differentRoom()
+    back.Color = Color3.fromRGB(34, 27, 27)
+    floor.Color = Color3.fromRGB(12, 12, 14)
+    whisper("ESTA NÃO É A SUA SALA.", 3)
+    task.wait(4)
+    back.Color = Color3.fromRGB(17, 18, 21)
+    floor.Color = Color3.fromRGB(28, 29, 31)
+end
+
+local function wrongReflection()
+    if not avatarModel then return end
+    local head = avatarModel:FindFirstChild("Head", true)
+    if head and head:IsA("BasePart") then
+        local original = head.CFrame
+        head.CFrame = original * CFrame.Angles(0, math.rad(65), 0)
+        task.wait(rng:NextNumber(1.5, 3))
+        if head.Parent then head.CFrame = original end
+    end
+end
+
+local events = {
+    function() showCreature(1) end, -- Presença
+    function() wrongReflection() end, -- Reflexo errado
+    function() flicker() end, -- Luzes
+    function() whisper(messages[rng:NextInteger(1, #messages)], 4) end, -- Mensagem
+    function() if looking then hideCreature() else showCreature() end end, -- Desaparecimento
+    function() showCreature(math.min(5, creatureLevel + 1)) end, -- Aproximação
+    function() blackout() end, -- Escuridão
+    function() wrongReflection() end, -- Imitação
+    function() differentRoom() end, -- Sala diferente
+    function() whisper("VOCÊ DEMOROU PARA PERCEBER.", 5) end,
+    function() playUnease(); showCreature(2); whisper("NÃO SE MEXA.", 3) end,
+    function() playUnease(); whisper("O SOM VEIO DE DENTRO DO ESPELHO.", 4) end,
+    function() hideCreature(); task.wait(1); showCreature(4) end,
+    function() back.Color = Color3.fromRGB(45, 45, 48); task.wait(1.5); back.Color = Color3.fromRGB(17,18,21) end,
+    function() whisper("VOCÊ VIROU AS COSTAS DE NOVO.", 4); showCreature(3) end,
+    function() playUnease(); task.wait(2); playUnease() end
+}
+
+local function runEvent()
+    if eventBusy then return end
+    eventBusy = true
+    local elapsed = os.clock() - started
+    local stage = elapsed &lt; 120 and 1 or (elapsed &lt; 300 and 2 or (elapsed &lt; 600 and 3 or 4))
+    local count = stage == 1 and 1 or (stage == 2 and 1 or (stage == 3 and rng:NextInteger(1,2) or rng:NextInteger(2,3)))
+    for i = 1, count do
+        local index = rng:NextInteger(1, #events)
+        local ok, err = pcall(events[index])
+        if not ok then warn("[O ESPELHO] Evento falhou: ", err) end
+        if i &lt; count then task.wait(rng:NextNumber(1, 3)) end
+    end
+    eventBusy = false
+end
+
+-- Verifica se a câmera está voltada para o espelho.
+local function isLookingAtMirror()
+    local cam = workspace.CurrentCamera
+    if not cam then return false end
+    local direction = (mirror.Position - cam.CFrame.Position).Unit
+    local dot = cam.CFrame.LookVector:Dot(direction)
+    if dot &lt; 0.90 then return false end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {player.Character}
+    local result = workspace:Raycast(cam.CFrame.Position, direction * 150, params)
+    return result and result.Instance == mirror
+end
+
+RunService.RenderStepped:Connect(function()
+    local nowLooking = isLookingAtMirror()
+    if nowLooking and not looking then
+        looking = true
+        if creatureVisible and rng:NextNumber() &lt; 0.35 then hideCreature() end
+    elseif not nowLooking and looking then
+        looking = false
+        lastLook = os.clock()
+        if rng:NextNumber() &lt; 0.55 then
+            task.delay(rng:NextNumber(1, 3), function()
+                if not looking then
+                    showCreature(math.min(5, creatureLevel + 1))
+                    if rng:NextNumber() &lt; 0.45 then whisper("OLHE NOVAMENTE.", 3) end
+                end
+            end)
+        end
+    end
+
+    -- Sincroniza o avatar clonado no espaço de visualização.
+    if avatarModel and avatarRoot and avatarRoot.Parent then
+        local character = player.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if root then
+            local origin = root.CFrame
+            for _, clonedPart in ipairs(avatarParts) do
+                local source = character:FindFirstChild(clonedPart.Name, true)
+                if source and source:IsA("BasePart") then
+                    local relative = origin:ToObjectSpace(source.CFrame)
+                    -- Espelhamento horizontal: inverte o eixo X no espaço do avatar.
+                    local pos = relative.Position
+                    clonedPart.CFrame = CFrame.new(-pos.X, pos.Y, pos.Z) * (relative - relative.Position)
+                    clonedPart.CFrame = CFrame.new(clonedPart.Position.X, clonedPart.Position.Y, clonedPart.Position.Z) * CFrame.Angles(0, math.pi, 0)
+                end
+            end
+        end
+    end
+end)
+
+-- Agenda irregular, com intervalos mais curtos conforme a tensão aumenta.
+task.spawn(function()
+    task.wait(25)
+    while player.Parent do
+        local elapsed = os.clock() - started
+        local minWait, maxWait
+        if elapsed &lt; 120 then minWait, maxWait = 28, 48
+        elseif elapsed &lt; 300 then minWait, maxWait = 19, 34
+        elseif elapsed &lt; 600 then minWait, maxWait = 12, 25
+        else minWait, maxWait = 8, 19 end
+        task.wait(rng:NextNumber(minWait, maxWait))
+        runEvent()
+    end
+end)
+
+-- A cada período sem olhar, o espelho altera algo discretamente.
+task.spawn(function()
+    while player.Parent do
+        task.wait(5)
+        if not looking and os.clock() - lastLook &gt; 7 and rng:NextNumber() &lt; 0.45 then
+            if creatureVisible then
+                showCreature(math.min(5, creatureLevel + 1))
+            elseif rng:NextNumber() &lt; 0.5 then
+                showCreature(1)
+            else
+                whisper(messages[rng:NextInteger(1, #messages)], 3)
+            end
+        end
+    end
+end)
+
+-- Não há combate nem criatura física. Toda aparição permanece dentro do ViewportFrame.
+</ProtectedString></Properties></Item></Item></Item><Item class="ReplicatedStorage"><Properties /></Item></Item></roblox>
