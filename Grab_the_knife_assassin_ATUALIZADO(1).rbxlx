@@ -1,0 +1,880 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<roblox version="4">
+  <Item class="Workspace">
+    <Properties>
+      </Properties>
+    <Item class="Folder"><Properties><string name="Name">GTKA_World</string></Properties></Item></Item>
+  <Item class="ReplicatedStorage">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+  <Item class="Folder"><Properties><string name="Name">GTKA_Remotes</string></Properties></Item></Item>
+  <Item class="ServerStorage">
+    <Properties>
+      <string name="Name">ServerStorage</string>
+    </Properties>
+  </Item>
+  <Item class="ServerScriptService">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Script">
+      <Properties>
+        <string name="Name">GTKA_Server</string>
+        <ProtectedString name="Source">-- Grab the knife, assassin! | Server systems
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+
+local remotes = ReplicatedStorage:FindFirstChild("GTKA_Remotes") or Instance.new("Folder")
+remotes.Name = "GTKA_Remotes"; remotes.Parent = ReplicatedStorage
+local function remote(name)
+    local r = remotes:FindFirstChild(name) or Instance.new("RemoteEvent")
+    r.Name = name; r.Parent = remotes; return r
+end
+local QueueRequest = remote("QueueRequest")
+local State = remote("State")
+local Attack = remote("Attack")
+local Spectate = remote("Spectate")
+local Settings = remote("Settings")
+
+local roundActive=false
+local matchBusy=false
+local roles={}
+local hits={}
+local lastAttack={}
+local checkEnd
+local aliveSurvivors
+
+local world = workspace:FindFirstChild("GTKA_World") or Instance.new("Folder")
+world.Name = "GTKA_World"; world.Parent = workspace
+world:ClearAllChildren()
+
+local function part(parent, name, size, cf, color, material, anchored, transparency)
+    local p = Instance.new("Part")
+    p.Name=name; p.Size=size; p.CFrame=cf; p.Color=color
+    p.Material=material or Enum.Material.WoodPlanks
+    p.Anchored = anchored ~= false; p.TopSurface=Enum.SurfaceType.Smooth
+    p.BottomSurface=Enum.SurfaceType.Smooth; p.Transparency=transparency or 0
+    p.Parent=parent; return p
+end
+local function pointLight(parent, brightness, range, color)
+    local l=Instance.new("PointLight"); l.Brightness=brightness; l.Range=range; l.Color=color; l.Parent=parent
+end
+local function prompt(parent, action, object, distance)
+    local p=Instance.new("ProximityPrompt"); p.ActionText=action; p.ObjectText=object
+    p.HoldDuration=0.5; p.MaxActivationDistance=distance or 10; p.RequiresLineOfSight=false; p.Parent=parent
+    return p
+end
+
+-- Menu stage
+local menu = Instance.new("Model"); menu.Name="MenuStage"; menu.Parent=world
+part(menu,"MenuFloor",Vector3.new(100,1,70),CFrame.new(0,-2,0),Color3.fromRGB(17,18,22),Enum.Material.Slate)
+for i=1,12 do
+    local x=-48+i*8
+    local pillar=part(menu,"RuinedPillar",Vector3.new(2,18,2),CFrame.new(x,7,-25),Color3.fromRGB(35,34,34),Enum.Material.Concrete)
+    pointLight(pillar,0.35,14,Color3.fromRGB(120,25,25))
+end
+part(menu,"MenuBackdrop",Vector3.new(100,30,2),CFrame.new(0,13,-36),Color3.fromRGB(10,9,12),Enum.Material.Basalt)
+for i=1,8 do
+    local gravestone=part(menu,"Gravestone",Vector3.new(3,5,1),CFrame.new(-35+i*10,1,-20),Color3.fromRGB(45,45,48),Enum.Material.Slate)
+    gravestone.Shape=Enum.PartType.Block
+end
+local menuCam=part(world,"Câmera",Vector3.new(1,1,1),CFrame.lookAt(Vector3.new(0,13,85),Vector3.new(0,12,0)),Color3.new(1,1,1),Enum.Material.SmoothPlastic,true,1)
+menuCam.CanCollide=false
+
+-- Cabin: closed shell, two floors, interior divisions and roof slopes
+local cabin=Instance.new("Model"); cabin.Name="CabanaAbandonada"; cabin.Parent=world
+local wood=Color3.fromRGB(75,54,42)
+part(cabin,"GroundFloor",Vector3.new(64,1,52),CFrame.new(0,0,0),Color3.fromRGB(48,42,35),Enum.Material.WoodPlanks)
+-- Upper floor split around the stairwell opening (x=-23..-5, z=-15..12)
+part(cabin,"UpperFloorNorth",Vector3.new(64,1,8),CFrame.new(0,14,-22),Color3.fromRGB(55,46,38),Enum.Material.WoodPlanks)
+part(cabin,"UpperFloorSouth",Vector3.new(64,1,14),CFrame.new(0,14,19),Color3.fromRGB(55,46,38),Enum.Material.WoodPlanks)
+part(cabin,"UpperFloorEast",Vector3.new(31,1,26),CFrame.new(16.5,14,0),Color3.fromRGB(55,46,38),Enum.Material.WoodPlanks)
+part(cabin,"UpperFloorWest",Vector3.new(7,1,26),CFrame.new(-28.5,14,0),Color3.fromRGB(55,46,38),Enum.Material.WoodPlanks)
+-- perimeter walls with small window gaps covered by dirty glass panels
+part(cabin,"FrontWallLeft",Vector3.new(22,14,1),CFrame.new(-21,7,26),wood)
+part(cabin,"FrontWallRight",Vector3.new(22,14,1),CFrame.new(21,7,26),wood)
+part(cabin,"FrontWallTop",Vector3.new(20,2,1),CFrame.new(0,13,26),wood)
+part(cabin,"BackWall",Vector3.new(64,14,1),CFrame.new(0,7,-26),wood)
+part(cabin,"LeftWall",Vector3.new(1,14,52),CFrame.new(-32,7,0),wood)
+part(cabin,"RightWall",Vector3.new(1,14,52),CFrame.new(32,7,0),wood)
+-- additional first-floor room partitions with doorway gaps
+part(cabin,"KitchenWallA",Vector3.new(1,13,16),CFrame.new(-19,7,-8),wood)
+part(cabin,"KitchenWallB",Vector3.new(12,13,1),CFrame.new(-25,7,0),wood)
+part(cabin,"BedroomWallA",Vector3.new(1,13,14),CFrame.new(17,7,-17),wood)
+part(cabin,"BedroomWallB",Vector3.new(14,13,1),CFrame.new(24,7,-10),wood)
+part(cabin,"BathroomWallA",Vector3.new(1,13,9),CFrame.new(2,7,-18),wood)
+part(cabin,"BathroomWallB",Vector3.new(8,13,1),CFrame.new(-2,7,-13),wood)
+-- second storey perimeter
+part(cabin,"UpperFrontLeft",Vector3.new(22,8,1),CFrame.new(-21,18,26),wood)
+part(cabin,"UpperFrontRight",Vector3.new(22,8,1),CFrame.new(21,18,26),wood)
+part(cabin,"UpperFrontCenter",Vector3.new(20,8,1),CFrame.new(0,18,26),wood)
+part(cabin,"UpperFrontTop",Vector3.new(20,3,1),CFrame.new(0,23.5,26),wood)
+part(cabin,"UpperBackWall",Vector3.new(64,8,1),CFrame.new(0,18,-26),wood)
+part(cabin,"UpperLeftWall",Vector3.new(1,8,52),CFrame.new(-32,18,0),wood)
+part(cabin,"UpperRightWall",Vector3.new(1,8,52),CFrame.new(32,18,0),wood)
+-- upper-floor bedroom and storage partitions, with open doorways
+part(cabin,"UpperBedroomWallA",Vector3.new(1,7,18),CFrame.new(8,18,-12),wood)
+part(cabin,"UpperBedroomWallB",Vector3.new(18,7,1),CFrame.new(17,18,-3),wood)
+part(cabin,"UpperStorageWall",Vector3.new(1,7,12),CFrame.new(-22,18,18),wood)
+-- gable ends and pitched roof panels
+part(cabin,"GableFront",Vector3.new(64,9,1),CFrame.new(0,26,26),Color3.fromRGB(59,43,34),Enum.Material.WoodPlanks)
+part(cabin,"GableBack",Vector3.new(64,9,1),CFrame.new(0,26,-26),Color3.fromRGB(59,43,34),Enum.Material.WoodPlanks)
+local roof1=part(cabin,"RoofLeft",Vector3.new(38,1.2,58),CFrame.new(-10,30,0)*CFrame.Angles(0,0,math.rad(-35)),Color3.fromRGB(31,31,34),Enum.Material.Slate)
+local roof2=part(cabin,"RoofRight",Vector3.new(38,1.2,58),CFrame.new(10,30,0)*CFrame.Angles(0,0,math.rad(35)),Color3.fromRGB(31,31,34),Enum.Material.Slate)
+-- interior rooms: walls leave clear door openings
+part(cabin,"RoomDivider1",Vector3.new(1,13,18),CFrame.new(-10,7,8),wood)
+part(cabin,"RoomDivider2",Vector3.new(20,13,1),CFrame.new(20,7,-5),wood)
+part(cabin,"UpperDivider1",Vector3.new(1,7,22),CFrame.new(8,18,7),wood)
+-- stair steps
+for i=1,12 do
+    local step=part(cabin,"StairStep"..i,Vector3.new(9,0.8,2.4),CFrame.new(-22+i*1.5,1+i*1.05,7-i*1.7),Color3.fromRGB(66,47,36),Enum.Material.WoodPlanks)
+    step.CanCollide=true
+end
+-- handrails follow the stair run; they sit outside the walking width
+for _,side in ipairs({-1,1}) do
+    local rail=part(cabin,"StairRail",Vector3.new(0.45,1,22),CFrame.new(-13.75+side*4.9,7.2,-3.2)*CFrame.Angles(math.rad(-28),0,0),Color3.fromRGB(49,36,29),Enum.Material.Wood)
+    rail.CanCollide=false
+end
+local landing=part(cabin,"StairLanding",Vector3.new(18,1,8),CFrame.new(-8,14,-14),Color3.fromRGB(55,46,38),Enum.Material.WoodPlanks)
+-- dirty window panes on side walls
+for _,z in ipairs({-15,15}) do
+    local w=part(cabin,"DirtyWindow",Vector3.new(0.25,5,8),CFrame.new(-31.35,9,z),Color3.fromRGB(75,91,93),Enum.Material.Glass,true,0.35)
+    w.CanCollide=true
+    local w2=part(cabin,"DirtyWindow",Vector3.new(0.25,5,8),CFrame.new(31.35,9,z),Color3.fromRGB(75,91,93),Enum.Material.Glass,true,0.35)
+    w2.CanCollide=true
+end
+-- boarded and dirty windows with visible glass panes
+for _,z in ipairs({-16,14}) do
+    local pane=part(cabin,"WindowGlass",Vector3.new(0.3,4,7),CFrame.new(-31.35,8,z),Color3.fromRGB(86,105,108),Enum.Material.Glass,true,0.42)
+    pane.CanCollide=false
+    for _,offset in ipairs({-2.2,2.2}) do
+        part(cabin,"WindowBoard",Vector3.new(0.5,0.45,8),CFrame.new(-31.05,8+offset,z),Color3.fromRGB(45,32,26),Enum.Material.WoodPlanks)
+    end
+end
+-- furniture props
+local function furniture(name, x,y,z, sx,sy,sz)
+    local m=Instance.new("Model"); m.Name=name; m.Parent=cabin
+    part(m,"Body",Vector3.new(sx,sy,sz),CFrame.new(x,y,z),Color3.fromRGB(67,48,37),Enum.Material.Wood)
+    return m
+end
+furniture("OldDiningTable",12,2,12,12,1,6)
+furniture("OldCabinet",-22,3,-16,5,6,3)
+furniture("BedroomBed",20,16,13,10,2,6)
+furniture("KitchenCounter",-20,2,13,12,3,3)
+furniture("StorageCrates",26,2,-18,5,4,5)
+local flickerLights={}
+for _,pos in ipairs({Vector3.new(-25,6,-20),Vector3.new(25,6,-20),Vector3.new(-25,20,-20),Vector3.new(25,20,-20),Vector3.new(0,6,0),Vector3.new(4,20,12)}) do
+    local lamp=part(cabin,"WeakLamp",Vector3.new(1,0.4,1),CFrame.new(pos),Color3.fromRGB(255,205,145),Enum.Material.Neon)
+    local light=Instance.new("PointLight"); light.Brightness=0.85; light.Range=20; light.Color=Color3.fromRGB(255,190,130); light.Parent=lamp
+    table.insert(flickerLights,light)
+end
+task.spawn(function()
+    while cabin.Parent do
+        local light=flickerLights[math.random(1,#flickerLights)]
+        if light and light.Parent then
+            light.Enabled=false; task.wait(math.random(5,18)/100)
+            light.Enabled=true; light.Brightness=math.random(55,100)/100
+        end
+        task.wait(math.random(2,6))
+    end
+end)
+-- extra cabin furniture silhouettes and clutter, placed clear of doorways
+furniture("LivingRoomSofa",12,2,-2,12,2,4)
+furniture("BedroomWardrobe",25,18,-19,5,7,3)
+furniture("UpstairsBed",18,16,4,9,2,6)
+furniture("PantryShelves",-25,5,5,4,7,10)
+for _,pos in ipairs({Vector3.new(8,2,16),Vector3.new(17,2,16),Vector3.new(8,2,9),Vector3.new(17,2,9)}) do
+    furniture("DiningChair",pos.X,pos.Y,pos.Z,2,3,2)
+end
+
+-- Objective objects and escape door
+local objectiveFolder=Instance.new("Folder"); objectiveFolder.Name="Objectives"; objectiveFolder.Parent=cabin
+local objectiveData={
+    {name="Fuse", item="Fusível", pos=Vector3.new(-22,2,-5), color=Color3.fromRGB(255,190,65)},
+    {name="Gear", item="Engrenagem", pos=Vector3.new(23,16,-12), color=Color3.fromRGB(130,150,165)},
+    {name="WhiteKey", item="Chave Branca", pos=Vector3.new(-24,16,15), color=Color3.fromRGB(235,235,225)}
+}
+local collected={Fuse=false,Gear=false,WhiteKey=false}
+local activated={Fuse=false,Gear=false,WhiteKey=false}
+local escapeOpen=false
+for _,d in ipairs(objectiveData) do
+    local obj
+    if d.name=="Gear" then
+        obj=part(objectiveFolder,d.name,Vector3.new(2,0.45,2),CFrame.new(d.pos),d.color,Enum.Material.Metal)
+        obj.Shape=Enum.PartType.Cylinder
+        obj.CFrame=CFrame.new(d.pos)*CFrame.Angles(0,0,math.rad(90))
+        local hub=part(objectiveFolder,"GearHub",Vector3.new(0.65,0.7,0.65),CFrame.new(d.pos),Color3.fromRGB(65,65,65),Enum.Material.Metal)
+        hub.CanCollide=false
+    elseif d.name=="Fuse" then
+        obj=part(objectiveFolder,d.name,Vector3.new(0.45,1.8,0.45),CFrame.new(d.pos),d.color,Enum.Material.Glass)
+    else
+        obj=part(objectiveFolder,d.name,Vector3.new(0.35,0.18,1.6),CFrame.new(d.pos)*CFrame.Angles(0,0,math.rad(12)),d.color,Enum.Material.Metal)
+        local bow=part(objectiveFolder,"KeyBow",Vector3.new(0.75,0.75,0.18),CFrame.new(d.pos+Vector3.new(0,0.05,-0.7)),d.color,Enum.Material.Metal)
+        bow.Shape=Enum.PartType.Cylinder; bow.CanCollide=false
+    end
+    obj:SetAttribute("ObjectiveName",d.name)
+    local pr=prompt(obj,"Coletar",d.item,9)
+    if d.name=="WhiteKey" then pr.Enabled=false end
+    pr.Triggered:Connect(function(plr)
+        if not roundActive or roles[plr]~="Survivor" or collected[d.name] then return end
+        collected[d.name]=true; obj.Transparency=1; obj.CanCollide=false; pr.Enabled=false
+        if d.name=="Gear" then local hub=objectiveFolder:FindFirstChild("GearHub"); if hub then hub.Transparency=1 end end
+        if d.name=="WhiteKey" then local bow=objectiveFolder:FindFirstChild("KeyBow"); if bow then bow.Transparency=1 end end
+        plr:SetAttribute("Has_"..d.name,true)
+        State:FireAllClients("Objective",d.name.." coletado!")
+    end)
+end
+local mechanisms={}
+for i,d in ipairs(objectiveData) do
+    local pos=Vector3.new(-25+(i-1)*24,2,22)
+    local mech=part(objectiveFolder,"Mechanism_"..d.name,Vector3.new(3,3,2),CFrame.new(pos),Color3.fromRGB(80,75,68),Enum.Material.Metal)
+    mechanisms[d.name]=mech
+    local pr=prompt(mech,"Instalar",d.item,9)
+    pr.Triggered:Connect(function(plr)
+        if not roundActive or roles[plr]~="Survivor" or not plr:GetAttribute("Has_"..d.name) or activated[d.name] then return end
+        activated[d.name]=true; pr.Enabled=false; mech.Color=Color3.fromRGB(70,180,105)
+        if d.name=="Gear" or d.name=="Fuse" then
+            if activated.Gear and activated.Fuse then
+                local keyObj=objectiveFolder:FindFirstChild("WhiteKey")
+                local keyPrompt=keyObj and keyObj:FindFirstChildOfClass("ProximityPrompt")
+                if keyPrompt then keyPrompt.Enabled=true; keyObj.Transparency=0; local bow=objectiveFolder:FindFirstChild("KeyBow"); if bow then bow.Transparency=0 end end
+            end
+        end
+        State:FireAllClients("Objective",d.item.." instalado!")
+        if d.name=="WhiteKey" and collected.Fuse and collected.Gear and activated.Fuse and activated.Gear then
+            escapeOpen=true
+            local door=cabin:FindFirstChild("ExitDoor")
+            if door then door.Transparency=0.65; door.CanCollide=false end
+            State:FireAllClients("Objective","A saída foi destrancada!")
+        end
+    end)
+end
+local door=part(cabin,"ExitDoor",Vector3.new(20,12,1),CFrame.new(0,6,26),Color3.fromRGB(39,31,26),Enum.Material.Wood)
+door.Transparency=0; door.CanCollide=true
+local exitPrompt=prompt(door,"Escapar","Saída",10)
+exitPrompt.Triggered:Connect(function(plr)
+    if roundActive and roles[plr]=="Survivor" and escapeOpen then
+        roles[plr]="Escaped"; plr:SetAttribute("Role","Escaped")
+        State:FireClient(plr,"Escaped","Você escapou!")
+        local ch=plr.Character; if ch then ch:PivotTo(CFrame.new(0,80,0)) end
+        checkEnd()
+    end
+end)
+
+-- Cutscene stage with seats and central rotating display prop
+local stage=Instance.new("Model"); stage.Name="KnifeSelectionStage"; stage.Parent=world
+part(stage,"StageFloor",Vector3.new(56,1,56),CFrame.new(150,0,0),Color3.fromRGB(23,21,21),Enum.Material.Slate)
+local tableTop=part(stage,"RoundTable",Vector3.new(14,1,14),CFrame.new(150,5,0),Color3.fromRGB(65,43,32),Enum.Material.Wood)
+tableTop.Shape=Enum.PartType.Cylinder
+for i=1,8 do
+    local a=(math.pi*2)*(i-1)/8
+    local seat=part(stage,"Chair"..i,Vector3.new(3,4,3),CFrame.new(150+math.cos(a)*13,2,math.sin(a)*13),Color3.fromRGB(44,42,42),Enum.Material.Wood)
+end
+local knife=Instance.new("Model"); knife.Name="KnifeProp_ReplaceWithCreatorStoreAsset"; knife.Parent=stage
+local handle=part(knife,"Handle",Vector3.new(0.6,3,0.6),CFrame.new(150,6.5,0),Color3.fromRGB(92,52,35),Enum.Material.Wood)
+local blade=part(knife,"Blade",Vector3.new(0.25,4,0.9),CFrame.new(150,9.7,0)*CFrame.Angles(0,0,math.rad(90)),Color3.fromRGB(170,175,180),Enum.Material.Metal)
+knife.PrimaryPart=handle
+local cutCam=part(world,"CameraCutscene",Vector3.new(1,1,1),CFrame.new(150,24,34)*CFrame.Angles(math.rad(-28),0,0),Color3.new(1,1,1),Enum.Material.SmoothPlastic,true,1)
+cutCam.CanCollide=false
+
+-- Spawn positions
+local lobbySpawn=CFrame.new(0,4,50)
+local survivorSpawns={
+    CFrame.new(-20,3,-15),CFrame.new(20,3,-15),CFrame.new(-20,17,15),CFrame.new(20,17,15),
+    CFrame.new(0,3,0),CFrame.new(0,17,0),CFrame.new(-26,3,14),CFrame.new(26,3,10),
+    CFrame.new(12,17,5),CFrame.new(24,17,-20)
+}
+local killerSpawn=CFrame.new(27,3,-20)
+
+local queue={}
+local queueRunning=false
+local function queued(plr)
+    for _,p in ipairs(queue) do if p==plr then return true end end
+    return false
+end
+local function broadcastQueue(target)
+    local names={}
+    for _,p in ipairs(queue) do
+        if p and p.Parent==Players then table.insert(names,p.Name) end
+    end
+    if target then State:FireClient(target,"QueueTable",names,#names)
+    else State:FireAllClients("QueueTable",names,#names) end
+end
+aliveSurvivors=function()
+    local list={}
+    for p,r in pairs(roles) do
+        if r=="Survivor" and p.Parent==Players and p.Character and p.Character:FindFirstChildOfClass("Humanoid") and p.Character:FindFirstChildOfClass("Humanoid").Health&gt;0 then
+            table.insert(list,p)
+        end
+    end
+    return list
+end
+checkEnd=function()
+    if not roundActive then return end
+    local alive=aliveSurvivors()
+    local escapedCount=0
+    for _,role in pairs(roles) do if role=="Escaped" then escapedCount+=1 end end
+    if #alive==0 then
+        roundActive=false
+        if escapedCount&gt;0 then
+            State:FireAllClients("RoundEnd","Os sobreviventes venceram! Alguém conseguiu escapar.")
+        else
+            State:FireAllClients("RoundEnd","O assassino venceu!")
+        end
+    end
+end
+local function freeze(plr, on)
+    local ch=plr.Character; if not ch then return end
+    local hum=ch:FindFirstChildOfClass("Humanoid"); local hrp=ch:FindFirstChild("HumanoidRootPart")
+    if hum and hrp then
+        if on then
+            hrp.Anchored=true; hum.WalkSpeed=0; hum.JumpPower=0; hum.JumpHeight=0; hum.AutoRotate=false
+        else
+            hrp.Anchored=false; hum.WalkSpeed=16; hum.JumpPower=50; hum.JumpHeight=7.2; hum.AutoRotate=true
+        end
+    end
+end
+local function teleport(plr, cf)
+    if plr.Character then plr.Character:PivotTo(cf) end
+end
+local function makeKnifeTool(plr)
+    local tool=Instance.new("Tool"); tool.Name="Faca"; tool.RequiresHandle=true; tool.CanBeDropped=false
+    local h=Instance.new("Part"); h.Name="Handle"; h.Size=Vector3.new(0.32,1.15,0.32); h.Color=Color3.fromRGB(90,48,32); h.Material=Enum.Material.Wood; h.Parent=tool
+    local guard=Instance.new("Part"); guard.Name="Guard"; guard.Size=Vector3.new(0.9,0.12,0.22); guard.Color=Color3.fromRGB(125,105,72); guard.Material=Enum.Material.Metal; guard.CanCollide=false; guard.Massless=true; guard.Parent=tool
+    local weld=Instance.new("WeldConstraint"); weld.Part0=h; weld.Part1=guard; weld.Parent=guard; guard.CFrame=h.CFrame*CFrame.new(0,0.48,0)
+    local bladePart=Instance.new("Part"); bladePart.Name="Blade"; bladePart.Size=Vector3.new(0.22,1.8,0.09); bladePart.Color=Color3.fromRGB(180,188,194); bladePart.Material=Enum.Material.Metal; bladePart.CanCollide=false; bladePart.Massless=true; bladePart.Parent=tool
+    bladePart.CFrame=h.CFrame*CFrame.new(0,1.45,0)
+    local bladeWeld=Instance.new("WeldConstraint"); bladeWeld.Part0=h; bladeWeld.Part1=bladePart; bladeWeld.Parent=bladePart
+    tool.Parent=plr:WaitForChild("Backpack")
+end
+
+QueueRequest.OnServerEvent:Connect(function(plr, action)
+    if action=="Join" then
+        if roundActive or matchBusy or queued(plr) or #queue&gt;=10 then
+            if #queue&gt;=10 then State:FireClient(plr,"QueueFull") end
+            return
+        end
+        table.insert(queue,plr)
+        freeze(plr,true)
+        broadcastQueue()
+        State:FireClient(plr,"QueueJoined",#queue)
+        if #queue&lt;2 then State:FireClient(plr,"Insufficient","Jogadores insuficientes") end
+        if not queueRunning then
+            queueRunning=true
+            task.spawn(function()
+                local remaining=30
+                while remaining&gt;0 do
+                    local oldCount=#queue
+                    for i=#queue,1,-1 do if queue[i].Parent~=Players then table.remove(queue,i) end end
+                    if #queue~=oldCount then broadcastQueue() end
+                    if #queue&lt;2 then
+                        for _,p in ipairs(queue) do State:FireClient(p,"QueueWaiting","Aguardando mais jogadores...") end
+                        State:FireAllClients("QueueTimer",0)
+                        remaining=30
+                        task.wait(1)
+                    else
+                        State:FireAllClients("QueueTimer",remaining)
+                        task.wait(1); remaining-=1
+                    end
+                end
+                queueRunning=false
+                if #queue&gt;=2 and not roundActive then
+                    local participants={}
+                    for _,queuedPlayer in ipairs(queue) do
+                        if queuedPlayer and queuedPlayer.Parent==Players then table.insert(participants,queuedPlayer) end
+                    end
+                    queue={}
+                    broadcastQueue()
+                    if #participants&lt;2 then
+                        queueRunning=false
+                        return
+                    end
+                    matchBusy=true
+                    task.spawn(function()
+                        -- choose one assassin, sync the cutscene for every participant
+                        local killer=participants[math.random(1,#participants)]
+                        roles={}; hits={}; lastAttack={}; collected={Fuse=false,Gear=false,WhiteKey=false}; activated={Fuse=false,Gear=false,WhiteKey=false}; escapeOpen=false
+                        roundActive=true
+                        for _,d in ipairs(objectiveData) do
+                            local obj=objectiveFolder:FindFirstChild(d.name)
+                            if obj then
+                                obj.Transparency=0; obj.CanCollide=true
+                                local op=obj:FindFirstChildOfClass("ProximityPrompt")
+                                if op then op.Enabled=(d.name~="WhiteKey") end
+                            end
+                            local mech=mechanisms[d.name]
+                            if mech then
+                                mech.Color=Color3.fromRGB(80,75,68)
+                                local mp=mech:FindFirstChildOfClass("ProximityPrompt")
+                                if mp then mp.Enabled=true end
+                            end
+                        end
+                        door.Transparency=0; door.CanCollide=true; exitPrompt.Enabled=true
+                        for i,p in ipairs(participants) do
+                            roles[p]=(p==killer) and "Assassin" or "Survivor"
+                            p:SetAttribute("Role",roles[p]); p:SetAttribute("Has_Fuse",false); p:SetAttribute("Has_Gear",false); p:SetAttribute("Has_WhiteKey",false)
+                            if p.Character then
+                                local angle=(math.pi*2)*(i-1)/#participants
+                                local seatCF=CFrame.new(150+math.cos(angle)*13,3,math.sin(angle)*13)*CFrame.Angles(0,-angle+math.pi,0)
+                                teleport(p,seatCF); freeze(p,true)
+                            end
+                        end
+                        State:FireAllClients("CutsceneStart",killer.Name)
+                        local start=workspace:GetServerTimeNow()
+                        while workspace:GetServerTimeNow()-start&lt;6 do
+                            local angle=(workspace:GetServerTimeNow()-start)*math.pi*2
+                            knife:PivotTo(CFrame.new(150,7,0)*CFrame.Angles(0,angle,0))
+                            task.wait(0.03)
+                        end
+                        local killerIndex=table.find(participants,killer) or 1
+                        local aimAngle=(math.pi*2)*(killerIndex-1)/#participants
+                        knife:PivotTo(CFrame.new(150,7,0)*CFrame.Angles(0,-aimAngle,0))
+                        State:FireAllClients("Selected",killer.Name)
+                        task.wait(2)
+                        State:FireAllClients("Transition")
+                        task.wait(3)
+                        for i,p in ipairs(participants) do
+                            if p.Parent==Players then
+                                if p==killer then teleport(p,killerSpawn); freeze(p,true); makeKnifeTool(p)
+                                else teleport(p,survivorSpawns[((i-1)%#survivorSpawns)+1]); freeze(p,true) end
+                            end
+                        end
+                        State:FireAllClients("Preparation",15)
+                        task.wait(15)
+                        for _,p in ipairs(participants) do if p.Parent==Players then freeze(p,false) end end
+                        State:FireAllClients("RoundStart",480)
+                        local finish=os.clock()+480
+                        while roundActive and os.clock()&lt;finish do
+                            State:FireAllClients("RoundTimer",math.ceil(finish-os.clock()))
+                            checkEnd()
+                            task.wait(1)
+                        end
+                        if roundActive then
+                            roundActive=false
+                            State:FireAllClients("RoundEnd","O assassino venceu! O tempo acabou.")
+                        end
+                        for _,p in ipairs(participants) do
+                            if p.Parent==Players then
+                                local bp=p:FindFirstChild("Backpack")
+                                if bp then for _,t in ipairs(bp:GetChildren()) do if t.Name=="Faca" then t:Destroy() end end end
+                                p:SetAttribute("Role","")
+                                if p.Character then freeze(p,true); teleport(p,lobbySpawn) end
+                            end
+                        end
+                        roles={}; hits={}; queue={}; matchBusy=false
+                    end)
+                else
+                    queueRunning=false
+                end
+            end)
+        end
+    elseif action=="Leave" then
+        for i=#queue,1,-1 do if queue[i]==plr then table.remove(queue,i) end end
+        State:FireClient(plr,"QueueLeft")
+    end
+end)
+
+Settings.OnServerEvent:Connect(function(plr, setting, value)
+    if setting=="Volume" and typeof(value)=="number" then
+        plr:SetAttribute("GTKA_Volume",math.clamp(value,0,1))
+    elseif (setting=="Music" or setting=="SFX") and typeof(value)=="boolean" then
+        plr:SetAttribute("GTKA_"..setting,value)
+    end
+end)
+
+Attack.OnServerEvent:Connect(function(plr)
+    if not roundActive or roles[plr]~="Assassin" then return end
+    local now=os.clock()
+    if lastAttack[plr] and now-lastAttack[plr]&lt;1.25 then return end
+    lastAttack[plr]=now
+    local ch=plr.Character; local hrp=ch and ch:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    local target,dist
+    for _,p in ipairs(aliveSurvivors()) do
+        local rootPart=p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+        if rootPart then
+            local d=(rootPart.Position-hrp.Position).Magnitude
+            if d&lt;=7 and (not dist or d&lt;dist) then target=p; dist=d end
+        end
+    end
+    if target then
+        local targetRoot=target.Character.HumanoidRootPart
+        local params=RaycastParams.new(); params.FilterType=Enum.RaycastFilterType.Exclude; params.FilterDescendantsInstances={ch}
+        local result=workspace:Raycast(hrp.Position,(targetRoot.Position-hrp.Position),params)
+        if result and not result.Instance:IsDescendantOf(target.Character) then return end
+        hits[target]=(hits[target] or 0)+1
+        State:FireAllClients("Hit",target.Name,hits[target])
+        if hits[target]&gt;=3 then
+            roles[target]="Eliminated"; target:SetAttribute("Role","Eliminated")
+            local hum=target.Character and target.Character:FindFirstChildOfClass("Humanoid")
+            if hum then hum.Health=0 end
+            State:FireAllClients("Eliminated",target.Name)
+            checkEnd()
+        end
+    end
+end)
+
+Spectate.OnServerEvent:Connect(function(plr, targetName)
+    if roles[plr]=="Survivor" or roles[plr]=="Assassin" then return end
+    for _,p in ipairs(aliveSurvivors()) do
+        if p.Name==targetName then State:FireClient(plr,"SpectateTarget",p.Name); return end
+    end
+end)
+Players.PlayerRemoving:Connect(function(plr)
+    local changed=false
+    for i=#queue,1,-1 do if queue[i]==plr then table.remove(queue,i); changed=true end end
+    if changed then broadcastQueue() end
+    local leavingRole=roles[plr]
+    roles[plr]=nil
+    if roundActive and leavingRole=="Assassin" then
+        roundActive=false
+        State:FireAllClients("RoundEnd","Os sobreviventes venceram! O assassino desconectou.")
+    else
+        checkEnd()
+    end
+end)
+Players.PlayerAdded:Connect(function(plr)
+    task.delay(1,function() if plr.Parent==Players then broadcastQueue(plr) end end)
+    plr.CharacterAdded:Connect(function(character)
+        bindCharacterDeath(plr,character)
+        task.wait(0.5)
+        if not roundActive and not queued(plr) then
+            teleport(plr,lobbySpawn); freeze(plr,true)
+        elseif not roundActive and queued(plr) then
+            teleport(plr,lobbySpawn); freeze(plr,true)
+        elseif roundActive and roles[plr]~="Survivor" and roles[plr]~="Assassin" then
+            teleport(plr,lobbySpawn); freeze(plr,true)
+        elseif roundActive and (roles[plr]=="Survivor" or roles[plr]=="Assassin") then
+            -- A new character during an active role is treated as an attempted reset.
+            local newHumanoid=character:FindFirstChildOfClass("Humanoid")
+            if newHumanoid then newHumanoid.Health=0 end
+        end
+    end)
+    if plr.Character then bindCharacterDeath(plr,plr.Character) end
+end)
+</ProtectedString>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+    </Properties>
+    <Item class="StarterPlayerScripts">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="LocalScript">
+        <Properties>
+          <string name="Name">GTKA_Client</string>
+          <ProtectedString name="Source">-- Grab the knife, assassin! | Client UI, camera, transitions and controls
+local Players=game:GetService("Players")
+local ReplicatedStorage=game:GetService("ReplicatedStorage")
+local TweenService=game:GetService("TweenService")
+local UserInputService=game:GetService("UserInputService")
+local SoundService=game:GetService("SoundService")
+local player=Players.LocalPlayer
+local camera=workspace.CurrentCamera
+local controls
+local controlsEnabled=false
+local function setControlsEnabled(enabled)
+    if not controls then
+        pcall(function()
+            local pm=player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule")
+            controls=require(pm):GetControls()
+        end)
+    end
+    if controls then
+        if enabled then controls:Enable() else controls:Disable() end
+    end
+    controlsEnabled=enabled
+end
+local function disableReset()
+    task.spawn(function()
+        for attempt=1,12 do
+            local ok=pcall(function() game:GetService("StarterGui"):SetCore("ResetButtonCallback",false) end)
+            if ok then break end
+            task.wait(1)
+        end
+    end)
+end
+disableReset()
+player.CharacterAdded:Connect(function(char)
+    disableReset()
+    task.wait(0.2)
+    if not controlsEnabled then setControlsEnabled(false) end
+    local hum=char:WaitForChild("Humanoid",5)
+    if hum then
+        hum.Died:Connect(function()
+            setControlsEnabled(false)
+            camera.CameraType=Enum.CameraType.Scriptable
+            local world=workspace:FindFirstChild("GTKA_World")
+            local menuCam=world and world:FindFirstChild("Câmera")
+            if menuCam then camera.CFrame=menuCam.CFrame end
+        end)
+    end
+end)
+local remotes=ReplicatedStorage:WaitForChild("GTKA_Remotes")
+local QueueRequest=remotes:WaitForChild("QueueRequest")
+local State=remotes:WaitForChild("State")
+local Attack=remotes:WaitForChild("Attack")
+local Spectate=remotes:WaitForChild("Spectate")
+local Settings=remotes:WaitForChild("Settings")
+
+local gui=Instance.new("ScreenGui"); gui.Name="GTKA_Menu"; gui.IgnoreGuiInset=true; gui.ResetOnSpawn=false; gui.Parent=player:WaitForChild("PlayerGui")
+local function make(class,name,parent,props)
+    local o=Instance.new(class); o.Name=name
+    for k,v in pairs(props or {}) do o[k]=v end
+    o.Parent=parent; return o
+end
+local overlay=make("Frame","Overlay",gui,{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0,ZIndex=20})
+local title=make("TextLabel","Title",gui,{Position=UDim2.fromScale(0.055,0.12),Size=UDim2.fromScale(0.48,0.12),BackgroundTransparency=1,Text="GRAB THE KNIFE,\nASSASSIN!",TextColor3=Color3.fromRGB(225,220,214),TextScaled=true,Font=Enum.Font.GothamBlack,TextXAlignment=Enum.TextXAlignment.Left})
+local subtitle=make("TextLabel","Subtitle",gui,{Position=UDim2.fromScale(0.06,0.25),Size=UDim2.fromScale(0.42,0.04),BackgroundTransparency=1,Text="NÃO CONFIE NO SILÊNCIO.",TextColor3=Color3.fromRGB(170,70,70),TextScaled=true,Font=Enum.Font.GothamMedium,TextXAlignment=Enum.TextXAlignment.Left})
+local menuFrame=make("Frame","MenuButtons",gui,{Position=UDim2.fromScale(0.055,0.39),Size=UDim2.fromScale(0.32,0.48),BackgroundTransparency=1})
+local function button(text,y)
+    local b=make("TextButton",text,menuFrame,{Position=UDim2.fromScale(0, y),Size=UDim2.fromScale(0.92,0.19),BackgroundColor3=Color3.fromRGB(18,18,21),BackgroundTransparency=0.18,Text=text,TextColor3=Color3.fromRGB(235,230,225),TextScaled=true,Font=Enum.Font.GothamBold,AutoButtonColor=false})
+    make("UICorner","Corner",b,{CornerRadius=UDim.new(0,8)})
+    make("UIStroke","Stroke",b,{Color=Color3.fromRGB(115,38,42),Thickness=1.5,Transparency=0.2})
+    b.MouseEnter:Connect(function() TweenService:Create(b,TweenInfo.new(0.18),{BackgroundColor3=Color3.fromRGB(75,23,28)}):Play() end)
+    b.MouseLeave:Connect(function() TweenService:Create(b,TweenInfo.new(0.18),{BackgroundColor3=Color3.fromRGB(18,18,21)}):Play() end)
+    return b
+end
+local play=button("PLAY",0)
+local config=button("CONFIGURAÇÕES",0.29)
+local spectate=button("ESPECTAR",0.58)
+local status=make("TextLabel","Status",gui,{Position=UDim2.fromScale(0.055,0.88),Size=UDim2.fromScale(0.5,0.06),BackgroundTransparency=1,Text="",TextColor3=Color3.fromRGB(220,90,90),TextScaled=true,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left})
+local timer=make("TextLabel","Timer",gui,{Position=UDim2.fromScale(0.42,0.04),Size=UDim2.fromScale(0.16,0.055),BackgroundColor3=Color3.fromRGB(10,10,12),BackgroundTransparency=0.25,Text="",TextColor3=Color3.new(1,1,1),TextScaled=true,Font=Enum.Font.GothamBold,Visible=false})
+local queueTable=make("Frame","QueuePlayersTable",gui,{Position=UDim2.fromScale(0.34,0.12),Size=UDim2.fromScale(0.48,0.72),BackgroundColor3=Color3.fromRGB(75,8,15),BackgroundTransparency=0.16,BorderSizePixel=0,Visible=false})
+make("UICorner","QueueTableCorner",queueTable,{CornerRadius=UDim.new(0,10)})
+make("UIStroke","QueueTableStroke",queueTable,{Color=Color3.fromRGB(205,45,55),Thickness=2,Transparency=0.12})
+local queueTableTitle=make("TextLabel","QueueTableTitle",queueTable,{Position=UDim2.fromScale(0.05,0.025),Size=UDim2.fromScale(0.9,0.16),BackgroundTransparency=1,Text="JOGADORES NA FILA (0)",TextColor3=Color3.fromRGB(255,225,225),TextScaled=true,Font=Enum.Font.GothamBlack})
+local queueHeader=make("Frame","QueueHeader",queueTable,{Position=UDim2.fromScale(0.05,0.21),Size=UDim2.fromScale(0.9,0.13),BackgroundColor3=Color3.fromRGB(115,15,25),BackgroundTransparency=0.12,BorderSizePixel=0})
+make("TextLabel","NumberHeading",queueHeader,{Position=UDim2.fromScale(0.02,0),Size=UDim2.fromScale(0.14,1),BackgroundTransparency=1,Text="#",TextColor3=Color3.new(1,1,1),TextScaled=true,Font=Enum.Font.GothamBold})
+make("TextLabel","NameHeading",queueHeader,{Position=UDim2.fromScale(0.18,0),Size=UDim2.fromScale(0.48,1),BackgroundTransparency=1,Text="JOGADOR",TextColor3=Color3.new(1,1,1),TextScaled=true,Font=Enum.Font.GothamBold})
+make("TextLabel","StatusHeading",queueHeader,{Position=UDim2.fromScale(0.68,0),Size=UDim2.fromScale(0.3,1),BackgroundTransparency=1,Text="STATUS",TextColor3=Color3.new(1,1,1),TextScaled=true,Font=Enum.Font.GothamBold})
+local queueRows=make("ScrollingFrame","QueueRows",queueTable,{Position=UDim2.fromScale(0.05,0.37),Size=UDim2.fromScale(0.9,0.48),BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=UDim2.new(0,0,0,0),ScrollBarThickness=4,ScrollBarImageColor3=Color3.fromRGB(220,75,85)})
+local queueLayout=make("UIListLayout","QueueRowsLayout",queueRows,{Padding=UDim.new(0,4),SortOrder=Enum.SortOrder.LayoutOrder})
+local backButton=make("TextButton","BackToMenu",queueTable,{Position=UDim2.fromScale(0.05,0.88),Size=UDim2.fromScale(0.9,0.09),BackgroundColor3=Color3.fromRGB(35,20,22),Text="VOLTAR",TextColor3=Color3.new(1,1,1),TextScaled=true,Font=Enum.Font.GothamBold})
+make("UICorner","BackCorner",backButton,{CornerRadius=UDim.new(0,7)})
+make("UIStroke","BackStroke",backButton,{Color=Color3.fromRGB(205,45,55),Thickness=1.5})
+local function updateQueueTable(names,count)
+    for _,child in ipairs(queueRows:GetChildren()) do if child:IsA("Frame") then child:Destroy() end end
+    queueTableTitle.Text="JOGADORES NA FILA ("..tostring(count or #names)..")"
+    for index,name in ipairs(names) do
+        local row=make("Frame","QueueRow"..index,queueRows,{Size=UDim2.new(1,-6,0,30),BackgroundColor3=Color3.fromRGB(105,18,27),BackgroundTransparency=0.22,BorderSizePixel=0,LayoutOrder=index})
+        make("UICorner","RowCorner",row,{CornerRadius=UDim.new(0,5)})
+        make("TextLabel","RowNumber",row,{Position=UDim2.fromScale(0.02,0),Size=UDim2.fromScale(0.14,1),BackgroundTransparency=1,Text=tostring(index),TextColor3=Color3.fromRGB(255,220,220),TextScaled=true,Font=Enum.Font.GothamBold})
+        make("TextLabel","RowName",row,{Position=UDim2.fromScale(0.18,0),Size=UDim2.fromScale(0.48,1),BackgroundTransparency=1,Text=name,TextColor3=Color3.new(1,1,1),TextScaled=true,Font=Enum.Font.GothamMedium,TextXAlignment=Enum.TextXAlignment.Left})
+        make("TextLabel","RowStatus",row,{Position=UDim2.fromScale(0.68,0),Size=UDim2.fromScale(0.3,1),BackgroundTransparency=1,Text="NA FILA",TextColor3=Color3.fromRGB(255,150,155),TextScaled=true,Font=Enum.Font.GothamBold})
+    end
+    queueRows.CanvasSize=UDim2.new(0,0,0,queueLayout.AbsoluteContentSize.Y+4)
+end
+updateQueueTable({},0)
+local configPanel=make("Frame","ConfigPanel",gui,{Position=UDim2.fromScale(0.58,0.28),Size=UDim2.fromScale(0.32,0.4),BackgroundColor3=Color3.fromRGB(15,15,18),BackgroundTransparency=0.08,Visible=false})
+make("UICorner","Corner",configPanel,{CornerRadius=UDim.new(0,10)})
+make("TextLabel","ConfigTitle",configPanel,{Position=UDim2.fromScale(0.08,0.04),Size=UDim2.fromScale(0.84,0.16),BackgroundTransparency=1,Text="CONFIGURAÇÕES",TextColor3=Color3.new(1,1,1),TextScaled=true,Font=Enum.Font.GothamBold})
+make("TextLabel","VolumeLabel",configPanel,{Position=UDim2.fromScale(0.08,0.27),Size=UDim2.fromScale(0.84,0.1),BackgroundTransparency=1,Text="VOLUME",TextColor3=Color3.new(1,1,1),TextScaled=true,Font=Enum.Font.Gotham})
+local volume=make("TextButton","Volume",configPanel,{Position=UDim2.fromScale(0.08,0.4),Size=UDim2.fromScale(0.84,0.14),BackgroundColor3=Color3.fromRGB(55,35,38),Text="100%",TextColor3=Color3.new(1,1,1),TextScaled=true,Font=Enum.Font.GothamBold})
+local musicToggle=make("TextButton","MusicToggle",configPanel,{Position=UDim2.fromScale(0.08,0.57),Size=UDim2.fromScale(0.4,0.12),BackgroundColor3=Color3.fromRGB(55,35,38),Text="MÚSICA: ON",TextColor3=Color3.new(1,1,1),TextScaled=true,Font=Enum.Font.GothamBold})
+local sfxToggle=make("TextButton","SFXToggle",configPanel,{Position=UDim2.fromScale(0.52,0.57),Size=UDim2.fromScale(0.4,0.12),BackgroundColor3=Color3.fromRGB(55,35,38),Text="EFEITOS: ON",TextColor3=Color3.new(1,1,1),TextScaled=true,Font=Enum.Font.GothamBold})
+local close=make("TextButton","Close",configPanel,{Position=UDim2.fromScale(0.08,0.76),Size=UDim2.fromScale(0.84,0.14),BackgroundColor3=Color3.fromRGB(85,28,32),Text="FECHAR",TextColor3=Color3.new(1,1,1),TextScaled=true,Font=Enum.Font.GothamBold})
+local spectatePanel=make("Frame","SpectatePanel",gui,{Position=UDim2.fromScale(0.68,0.3),Size=UDim2.fromScale(0.26,0.38),BackgroundColor3=Color3.fromRGB(12,12,15),Visible=false})
+local spectateTitle=make("TextLabel","SpectateTitle",spectatePanel,{Size=UDim2.fromScale(1,0.2),BackgroundTransparency=1,Text="SOBREVIVENTES VIVOS",TextColor3=Color3.new(1,1,1),TextScaled=true,Font=Enum.Font.GothamBold})
+local volumeValue=1
+local musicEnabled=true
+local sfxEnabled=true
+local function applyAudioSettings()
+    for _,sound in ipairs(game:GetDescendants()) do
+        if sound:IsA("Sound") then
+            local isMusic=sound:GetAttribute("AudioType")=="Music" or string.find(string.lower(sound.Name),"music",1,true)~=nil
+            if isMusic then sound.Volume=musicEnabled and volumeValue or 0
+            else sound.Volume=sfxEnabled and volumeValue or 0 end
+        end
+    end
+end
+game.DescendantAdded:Connect(function(obj)
+    if obj:IsA("Sound") then task.defer(applyAudioSettings) end
+end)
+musicToggle.MouseButton1Click:Connect(function()
+    musicEnabled=not musicEnabled
+    musicToggle.Text=musicEnabled and "MÚSICA: ON" or "MÚSICA: OFF"
+    Settings:FireServer("Music",musicEnabled)
+    applyAudioSettings()
+end)
+sfxToggle.MouseButton1Click:Connect(function()
+    sfxEnabled=not sfxEnabled
+    sfxToggle.Text=sfxEnabled and "EFEITOS: ON" or "EFEITOS: OFF"
+    Settings:FireServer("SFX",sfxEnabled)
+    applyAudioSettings()
+end)
+volume.MouseButton1Click:Connect(function()
+    volumeValue=volumeValue==1 and 0.5 or (volumeValue==0.5 and 0 or 1)
+    volume.Text=tostring(math.floor(volumeValue*100)).."%"
+    SoundService.Volume=volumeValue
+    Settings:FireServer("Volume",volumeValue)
+    applyAudioSettings()
+end)
+close.MouseButton1Click:Connect(function() configPanel.Visible=false end)
+config.MouseButton1Click:Connect(function() configPanel.Visible=not configPanel.Visible end)
+local fade
+local function showMenu()
+    queueTable.Visible=false
+    menuFrame.Visible=true; title.Visible=true; subtitle.Visible=true
+    config.Visible=true; spectate.Visible=true
+    configPanel.Visible=false
+end
+local function showQueue()
+    menuFrame.Visible=false; title.Visible=false; subtitle.Visible=false
+    config.Visible=false; spectate.Visible=false; configPanel.Visible=false
+    queueTable.Visible=true
+end
+backButton.MouseButton1Click:Connect(function()
+    task.spawn(function()
+        fade(Color3.new(0,0,0),0,0.35)
+        showMenu()
+        fade(Color3.new(0,0,0),1,0.45)
+    end)
+end)
+play.MouseButton1Click:Connect(function()
+    task.spawn(function()
+        fade(Color3.new(0,0,0),0,0.35)
+        showQueue()
+        QueueRequest:FireServer("Join")
+        status.Text="Aguardando partida..."
+        fade(Color3.new(0,0,0),1,0.45)
+    end)
+end)
+spectate.MouseButton1Click:Connect(function()
+    spectatePanel.Visible=not spectatePanel.Visible
+    for _,c in ipairs(spectatePanel:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
+    local list={}
+    for _,p in ipairs(Players:GetPlayers()) do if p~=player and p:GetAttribute("Role")=="Survivor" and p.Character and p.Character:FindFirstChildOfClass("Humanoid") and p.Character:FindFirstChildOfClass("Humanoid").Health&gt;0 then table.insert(list,p) end end
+    for i,p in ipairs(list) do
+        local b=make("TextButton","Target"..i,spectatePanel,{Position=UDim2.fromScale(0.08,0.2+(i-1)*0.14),Size=UDim2.fromScale(0.84,0.12),BackgroundColor3=Color3.fromRGB(55,35,38),Text=p.Name,TextColor3=Color3.new(1,1,1),TextScaled=true})
+        b.MouseButton1Click:Connect(function() Spectate:FireServer(p.Name) end)
+    end
+end)
+
+local function setCameraPart(partName)
+    local world=workspace:FindFirstChild("GTKA_World")
+    local p=world and world:FindFirstChild(partName)
+    if p and p:IsA("BasePart") then
+        camera.CameraType=Enum.CameraType.Scriptable
+        camera.CFrame=p.CFrame
+        setControlsEnabled(false)
+        return true
+    end
+    return false
+end
+task.spawn(function()
+    repeat task.wait() until workspace:FindFirstChild("GTKA_World") and workspace.GTKA_World:FindFirstChild("Câmera")
+    setCameraPart("Câmera")
+    TweenService:Create(overlay,TweenInfo.new(1.2),{BackgroundTransparency=1}):Play()
+end)
+fade=function(color, transparency, duration)
+    overlay.BackgroundColor3=color
+    local t=TweenService:Create(overlay,TweenInfo.new(duration,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut),{BackgroundTransparency=transparency})
+    t:Play(); t.Completed:Wait()
+end
+local function returnPlayerCamera()
+    camera.CameraType=Enum.CameraType.Custom
+    local hum=player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+    if hum then camera.CameraSubject=hum end
+end
+State.OnClientEvent:Connect(function(kind,a,b)
+    if kind=="QueueTable" then updateQueueTable(a or {},b or 0)
+    elseif kind=="Insufficient" then status.Text="Jogadores insuficientes"
+    elseif kind=="QueueFull" then status.Text="Fila cheia (máximo de 10 jogadores)."
+    elseif kind=="QueueJoined" then status.Text="Na fila: "..tostring(a)
+    elseif kind=="QueueWaiting" then status.Text=a
+    elseif kind=="QueueTimer" then status.Text="A partida começa em"; timer.Visible=true; timer.Text=tostring(a)
+    elseif kind=="QueueLeft" then status.Text="Você saiu da fila."
+    elseif kind=="CutsceneStart" then
+        menuFrame.Visible=false; title.Visible=false; subtitle.Visible=false; configPanel.Visible=false
+        setCameraPart("CameraCutscene"); timer.Visible=false; status.Text="A faca está escolhendo..."
+    elseif kind=="Selected" then status.Text="O ASSASSINO É: "..tostring(a)
+    elseif kind=="Transition" then
+        fade(Color3.fromRGB(155,0,8),0,1.2)
+        fade(Color3.new(0,0,0),0,1.1)
+        status.Text=" "
+    elseif kind=="Preparation" then
+        setCameraPart("CameraCutscene")
+        status.Text="Preparando partida..."
+        task.spawn(function()
+            for n=a,1,-1 do timer.Visible=true; timer.Text=tostring(n); task.wait(1) end
+        end)
+    elseif kind=="RoundStart" then
+        timer.Visible=true; status.Text=""
+        setControlsEnabled(true)
+        task.spawn(function()
+            fade(Color3.new(0,0,0),1,1.1)
+            returnPlayerCamera()
+        end)
+    elseif kind=="RoundTimer" then timer.Visible=true; timer.Text=string.format("%02d:%02d",math.floor(a/60),a%60)
+    elseif kind=="Objective" then status.Text=tostring(a)
+    elseif kind=="Hit" then status.Text=tostring(a).." recebeu um golpe ("..tostring(b).."/3)"
+    elseif kind=="Eliminated" then status.Text=tostring(a).." foi eliminado."
+    elseif kind=="Escaped" then status.Text=tostring(a)
+    elseif kind=="EliminatedSelf" then
+        status.Text=tostring(a)
+        setControlsEnabled(false)
+        task.spawn(function()
+            fade(Color3.new(0,0,0),0,0.45)
+            setCameraPart("Câmera")
+            showMenu()
+            fade(Color3.new(0,0,0),1,0.55)
+        end)
+    elseif kind=="RoundEnd" then
+        status.Text=tostring(a); timer.Visible=false
+        setControlsEnabled(false)
+        task.spawn(function()
+            fade(Color3.new(0,0,0),0,0.5)
+            setCameraPart("Câmera")
+            showMenu()
+            fade(Color3.new(0,0,0),1,0.6)
+        end)
+    elseif kind=="SpectateTarget" then
+        local target=Players:FindFirstChild(a)
+        if target and target.Character then
+            local hum=target.Character:FindFirstChildOfClass("Humanoid")
+            if hum then camera.CameraType=Enum.CameraType.Custom; camera.CameraSubject=hum end
+        end
+    end
+end)
+-- Tool activation is forwarded to the server only while the equipped tool is used.
+player.CharacterAdded:Connect(function(char)
+    task.wait(0.5)
+    local function hookTool(t)
+        if t:IsA("Tool") and t.Name=="Faca" then t.Activated:Connect(function() Attack:FireServer() end) end
+    end
+    for _,t in ipairs(player.Backpack:GetChildren()) do hookTool(t) end
+    player.Backpack.ChildAdded:Connect(hookTool)
+    for _,t in ipairs(char:GetChildren()) do hookTool(t) end
+    char.ChildAdded:Connect(hookTool)
+end)
+</ProtectedString>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="StarterGui">
+    <Properties>
+      <string name="Name">StarterGui</string>
+    </Properties>
+    </Item>
+  <Item class="Lighting">
+    <Properties>
+      <string name="Name">Lighting</string>
+      <float name="Brightness">1</float>
+      <Color3 name="Ambient">0.12, 0.10, 0.12</Color3>
+      <Color3 name="OutdoorAmbient">0.05, 0.05, 0.07</Color3>
+      <float name="ClockTime">0</float>
+      <float name="FogEnd">180</float>
+      <float name="FogStart">20</float>
+      <Color3 name="FogColor">0.035, 0.03, 0.04</Color3>
+    </Properties>
+  </Item>
+</roblox>
