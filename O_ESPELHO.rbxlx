@@ -1,0 +1,394 @@
+<?xml version="1.0" encoding="utf-8"?>
+<roblox version="4">
+  <Items>
+    <Item class_name="Workspace">
+      <Properties>
+        <string name="Name">Workspace</string>
+      </Properties>
+      <Item class_name="Model">
+        <Properties>
+          <string name="Name">Sala</string>
+        </Properties>
+        <Item class_name="Part">
+          <Properties>
+            <string name="Name">Piso</string>
+            <Vector3 name="Size">
+              <X>200</X>
+              <Y>1</Y>
+              <Z>200</Z>
+            </Vector3>
+            <Vector3 name="Position">
+              <X>0</X>
+              <Y>0</Y>
+              <Z>0</Z>
+            </Vector3>
+            <Color3 name="Color">
+              <X>0.95</X>
+              <Y>0.95</Y>
+              <Z>0.95</Z>
+            </Color3>
+            <string name="Material">SmoothPlastic</string>
+            <bool name="Anchored">true</bool>
+            <float name="Transparency">0</float>
+            <bool name="CanCollide">true</bool>
+          </Properties>
+        </Item>
+        <Item class_name="Part">
+          <Properties>
+            <string name="Name">Teto</string>
+            <Vector3 name="Size">
+              <X>200</X>
+              <Y>1</Y>
+              <Z>200</Z>
+            </Vector3>
+            <Vector3 name="Position">
+              <X>0</X>
+              <Y>100</Y>
+              <Z>0</Z>
+            </Vector3>
+            <Color3 name="Color">
+              <X>1</X>
+              <Y>1</Y>
+              <Z>1</Z>
+            </Color3>
+            <string name="Material">SmoothPlastic</string>
+            <bool name="Anchored">true</bool>
+            <float name="Transparency">0</float>
+            <bool name="CanCollide">true</bool>
+          </Properties>
+        </Item>
+        <Item class_name="Part">
+          <Properties>
+            <string name="Name">ParedeNorte</string>
+            <Vector3 name="Size">
+              <X>200</X>
+              <Y>100</Y>
+              <Z>1</Z>
+            </Vector3>
+            <Vector3 name="Position">
+              <X>0</X>
+              <Y>50</Y>
+              <Z>-100</Z>
+            </Vector3>
+            <Color3 name="Color">
+              <X>1</X>
+              <Y>1</Y>
+              <Z>1</Z>
+            </Color3>
+            <string name="Material">SmoothPlastic</string>
+            <bool name="Anchored">true</bool>
+            <float name="Transparency">0</float>
+            <bool name="CanCollide">true</bool>
+          </Properties>
+        </Item>
+        <Item class_name="Part">
+          <Properties>
+            <string name="Name">ParedeSul</string>
+            <Vector3 name="Size">
+              <X>200</X>
+              <Y>100</Y>
+              <Z>1</Z>
+            </Vector3>
+            <Vector3 name="Position">
+              <X>0</X>
+              <Y>50</Y>
+              <Z>100</Z>
+            </Vector3>
+            <Color3 name="Color">
+              <X>1</X>
+              <Y>1</Y>
+              <Z>1</Z>
+            </Color3>
+            <string name="Material">SmoothPlastic</string>
+            <bool name="Anchored">true</bool>
+            <float name="Transparency">0</float>
+            <bool name="CanCollide">true</bool>
+          </Properties>
+        </Item>
+        <Item class_name="Part">
+          <Properties>
+            <string name="Name">ParedeLeste</string>
+            <Vector3 name="Size">
+              <X>1</X>
+              <Y>100</Y>
+              <Z>200</Z>
+            </Vector3>
+            <Vector3 name="Position">
+              <X>100</X>
+              <Y>50</Y>
+              <Z>0</Z>
+            </Vector3>
+            <Color3 name="Color">
+              <X>1</X>
+              <Y>1</Y>
+              <Z>1</Z>
+            </Color3>
+            <string name="Material">SmoothPlastic</string>
+            <bool name="Anchored">true</bool>
+            <float name="Transparency">0</float>
+            <bool name="CanCollide">true</bool>
+          </Properties>
+        </Item>
+        <Item class_name="Part">
+          <Properties>
+            <string name="Name">ParedeOeste</string>
+            <Vector3 name="Size">
+              <X>1</X>
+              <Y>100</Y>
+              <Z>200</Z>
+            </Vector3>
+            <Vector3 name="Position">
+              <X>-100</X>
+              <Y>50</Y>
+              <Z>0</Z>
+            </Vector3>
+            <Color3 name="Color">
+              <X>1</X>
+              <Y>1</Y>
+              <Z>1</Z>
+            </Color3>
+            <string name="Material">SmoothPlastic</string>
+            <bool name="Anchored">true</bool>
+            <float name="Transparency">0</float>
+            <bool name="CanCollide">true</bool>
+          </Properties>
+        </Item>
+        <Item class_name="Part">
+          <Properties>
+            <string name="Name">MolduraSuperior</string>
+            <Vector3 name="Size">
+              <X>90</X>
+              <Y>3</Y>
+              <Z>2</Z>
+            </Vector3>
+            <Vector3 name="Position">
+              <X>0</X>
+              <Y>52</Y>
+              <Z>-96</Z>
+            </Vector3>
+            <Color3 name="Color">
+              <X>0.08</X>
+              <Y>0.08</Y>
+              <Z>0.08</Z>
+            </Color3>
+            <string name="Material">Metal</string>
+            <bool name="Anchored">true</bool>
+            <float name="Transparency">0</float>
+            <bool name="CanCollide">true</bool>
+          </Properties>
+        </Item>
+        <Item class_name="Part">
+          <Properties>
+            <string name="Name">MolduraInferior</string>
+            <Vector3 name="Size">
+              <X>90</X>
+              <Y>3</Y>
+              <Z>2</Z>
+            </Vector3>
+            <Vector3 name="Position">
+              <X>0</X>
+              <Y>8</Y>
+              <Z>-96</Z>
+            </Vector3>
+            <Color3 name="Color">
+              <X>0.08</X>
+              <Y>0.08</Y>
+              <Z>0.08</Z>
+            </Color3>
+            <string name="Material">Metal</string>
+            <bool name="Anchored">true</bool>
+            <float name="Transparency">0</float>
+            <bool name="CanCollide">true</bool>
+          </Properties>
+        </Item>
+        <Item class_name="Part">
+          <Properties>
+            <string name="Name">MolduraEsquerda</string>
+            <Vector3 name="Size">
+              <X>3</X>
+              <Y>47</Y>
+              <Z>2</Z>
+            </Vector3>
+            <Vector3 name="Position">
+              <X>-43.5</X>
+              <Y>30</Y>
+              <Z>-96</Z>
+            </Vector3>
+            <Color3 name="Color">
+              <X>0.08</X>
+              <Y>0.08</Y>
+              <Z>0.08</Z>
+            </Color3>
+            <string name="Material">Metal</string>
+            <bool name="Anchored">true</bool>
+            <float name="Transparency">0</float>
+            <bool name="CanCollide">true</bool>
+          </Properties>
+        </Item>
+        <Item class_name="Part">
+          <Properties>
+            <string name="Name">MolduraDireita</string>
+            <Vector3 name="Size">
+              <X>3</X>
+              <Y>47</Y>
+              <Z>2</Z>
+            </Vector3>
+            <Vector3 name="Position">
+              <X>43.5</X>
+              <Y>30</Y>
+              <Z>-96</Z>
+            </Vector3>
+            <Color3 name="Color">
+              <X>0.08</X>
+              <Y>0.08</Y>
+              <Z>0.08</Z>
+            </Color3>
+            <string name="Material">Metal</string>
+            <bool name="Anchored">true</bool>
+            <float name="Transparency">0</float>
+            <bool name="CanCollide">true</bool>
+          </Properties>
+        </Item>
+        <Item class_name="Part">
+          <Properties>
+            <string name="Name">PlanoEspelho</string>
+            <Vector3 name="Size">
+              <X>84</X>
+              <Y>44</Y>
+              <Z>0.25</Z>
+            </Vector3>
+            <Vector3 name="Position">
+              <X>0</X>
+              <Y>30</Y>
+              <Z>-95.4</Z>
+            </Vector3>
+            <Color3 name="Color">
+              <X>0.15</X>
+              <Y>0.15</Y>
+              <Z>0.15</Z>
+            </Color3>
+            <string name="Material">SmoothPlastic</string>
+            <bool name="Anchored">true</bool>
+            <float name="Transparency">0.4</float>
+            <bool name="CanCollide">true</bool>
+          </Properties>
+        </Item>
+      </Item>
+      <Item class_name="SpawnLocation">
+        <Properties>
+          <string name="Name">SpawnLocation</string>
+          <Vector3 name="Size">
+            <X>8</X>
+            <Y>1</Y>
+            <Z>8</Z>
+          </Vector3>
+          <Vector3 name="Position">
+            <X>0</X>
+            <Y>2</Y>
+            <Z>0</Z>
+          </Vector3>
+          <bool name="Anchored">true</bool>
+          <bool name="Neutral">true</bool>
+          <Color3 name="Color">
+            <X>0.9</X>
+            <Y>0.9</Y>
+            <Z>0.9</Z>
+          </Color3>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class_name="ReplicatedStorage">
+      <Properties>
+        <string name="Name">ReplicatedStorage</string>
+      </Properties>
+      <Item class_name="Folder">
+        <Properties>
+          <string name="Name">MirrorEvents</string>
+        </Properties>
+        <Item class_name="RemoteEvent">
+          <Properties>
+            <string name="Name">EventTrigger</string>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+    <Item class_name="ServerScriptService">
+      <Properties>
+        <string name="Name">ServerScriptService</string>
+      </Properties>
+      <Item class_name="Script">
+        <Properties>
+          <string name="Name">MirrorEventServer</string>
+          <ProtectedString name="Source">local Players=game:GetService("Players")
+local ReplicatedStorage=game:GetService("ReplicatedStorage")
+local event=ReplicatedStorage:WaitForChild("MirrorEvents"):WaitForChild("EventTrigger")
+local names={"Presença sombria","Reflexo errado","Piscadas","Mensagem","Desaparecimento","Aproximação","Apagão","Imitação atrasada","Distorção","Observação"}
+local busy={}
+Players.PlayerAdded:Connect(function(p) busy[p]=false end)
+Players.PlayerRemoving:Connect(function(p) busy[p]=nil end)
+while true do task.wait(24)
+ for _,p in ipairs(Players:GetPlayers()) do if not busy[p] then busy[p]=true; local n=math.random(1,#names); event:FireClient(p,n,names[n]); task.delay(12,function() busy[p]=nil end) end end
+end
+</ProtectedString>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class_name="StarterPlayer">
+      <Properties>
+        <string name="Name">StarterPlayer</string>
+      </Properties>
+      <Item class_name="StarterPlayerScripts">
+        <Properties>
+          <string name="Name">StarterPlayerScripts</string>
+        </Properties>
+        <Item class_name="LocalScript">
+          <Properties>
+            <string name="Name">MirrorClient</string>
+            <ProtectedString name="Source">local Players=game:GetService("Players")
+local RunService=game:GetService("RunService")
+local ReplicatedStorage=game:GetService("ReplicatedStorage")
+local player=Players.LocalPlayer
+local event=ReplicatedStorage:WaitForChild("MirrorEvents"):WaitForChild("EventTrigger")
+local gui=Instance.new("ScreenGui"); gui.Name="MirrorView"; gui.IgnoreGuiInset=true; gui.ResetOnSpawn=false; gui.Parent=player:WaitForChild("PlayerGui")
+local frame=Instance.new("ViewportFrame"); frame.Name="Reflection"; frame.Size=UDim2.new(1,0,1,0); frame.BackgroundColor3=Color3.new(.12,.12,.12); frame.BackgroundTransparency=1; frame.Parent=gui
+local camera=Instance.new("Camera"); camera.Parent=frame; frame.CurrentCamera=camera
+local world=Instance.new("WorldModel"); world.Parent=frame
+local clones={}
+local mirrorZ=-95.4
+local function clearClone(p) if clones[p] then clones[p]:Destroy(); clones[p]=nil end end
+local function rebuild(p) clearClone(p); if not p.Character then return end
+ local m=Instance.new("Model"); m.Name=p.Name.."_Reflection"; m.Parent=world; clones[p]=m
+ for _,obj in ipairs(p.Character:GetDescendants()) do if obj:IsA("BasePart") and obj.Name~="HumanoidRootPart" then local c=obj:Clone(); c.Anchored=true; c.CanCollide=false; c.CastShadow=false; c.Parent=m end end
+end
+local function update(p) if p.Character and (not clones[p] or #clones[p]:GetChildren()==0) then rebuild(p) end end
+Players.PlayerAdded:Connect(function(p) p.CharacterAdded:Connect(function() task.wait(1); rebuild(p) end) end)
+for _,p in ipairs(Players:GetPlayers()) do if p.Character then rebuild(p) end; p.CharacterAdded:Connect(function() task.wait(1); rebuild(p) end) end
+player.CharacterAdded:Connect(function() task.wait(1); rebuild(player) end)
+local eventText=Instance.new("TextLabel"); eventText.Size=UDim2.new(.6,0,.08,0); eventText.Position=UDim2.new(.2,.0,.12,0); eventText.BackgroundTransparency=1; eventText.TextColor3=Color3.new(1,1,1); eventText.TextScaled=true; eventText.Font=Enum.Font.Gotham; eventText.Text=""; eventText.Parent=gui
+local blackout=Instance.new("Frame"); blackout.Size=UDim2.new(1,1,1,1); blackout.BackgroundColor3=Color3.new(0,0,0); blackout.Visible=false; blackout.Parent=gui
+event.OnClientEvent:Connect(function(id,name) eventText.Text=name; eventText.Visible=true; if id==7 then blackout.Visible=true; task.wait(2.5); blackout.Visible=false elseif id==3 then frame.Visible=false; task.wait(.3); frame.Visible=true elseif id==4 then eventText.Text="NÃO OLHE PARA TRÁS" elseif id==9 then frame.BackgroundTransparency=0; task.wait(1); frame.BackgroundTransparency=1 end; task.wait(4); eventText.Text=""; eventText.Visible=false end)
+RunService.RenderStepped:Connect(function()
+ local char=player.Character; local hrp=char and char:FindFirstChild("HumanoidRootPart"); if not hrp then return end
+ -- viewport mirror captures player rigs as simplified clones; camera virtual position reflected across mirror plane
+ for _,p in ipairs(Players:GetPlayers()) do update(p) end
+ for p,m in pairs(clones) do if p.Character then
+  for _,part in ipairs(p.Character:GetDescendants()) do if part:IsA("BasePart") then local cp=m:FindFirstChild(part.Name); if cp and cp:IsA("BasePart") then local pos=part.Position; cp.CFrame=CFrame.new(pos.X,pos.Y,2*mirrorZ-pos.Z)*CFrame.Angles(0,math.pi,0); cp.Size=part.Size; cp.Transparency=part.Transparency end end end end end
+ local cam=workspace.CurrentCamera; if cam then local pos=cam.CFrame.Position; local target=cam.CFrame.Position+cam.CFrame.LookVector*50; local rp=Vector3.new(pos.X,pos.Y,2*mirrorZ-pos.Z); local rt=Vector3.new(target.X,target.Y,2*mirrorZ-target.Z); camera.CFrame=CFrame.lookAt(rp,rt,Vector3.new(0,1,0)); camera.FieldOfView=cam.FieldOfView end
+end)
+</ProtectedString>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+    <Item class_name="StarterGui">
+      <Properties>
+        <string name="Name">StarterGui</string>
+      </Properties>
+      <Item class_name="Folder">
+        <Properties>
+          <string name="Name">MirrorUIResources</string>
+        </Properties>
+      </Item>
+    </Item>
+  </Items>
+</roblox>
