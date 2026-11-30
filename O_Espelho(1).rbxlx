@@ -1,0 +1,337 @@
+<?xml version='1.0' encoding='utf-8'?>
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="4">
+  <Item class="Workspace">
+    <Properties>
+      <string name="Name">Workspace</string>
+    </Properties>
+  </Item>
+  <Item class="ServerScriptService">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Script">
+      <Properties>
+        <string name="Name">ConstruirSala</string>
+        <ProtectedString name="Source">local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+
+local old = workspace:FindFirstChild("SalaDoEspelho")
+if old then old:Destroy() end
+
+local room = Instance.new("Model")
+room.Name = "SalaDoEspelho"
+room.Parent = workspace
+
+local function part(name, size, cf, color, material)
+    local p = Instance.new("Part")
+    p.Name = name
+    p.Size = size
+    p.CFrame = cf
+    p.Anchored = true
+    p.Color = color
+    p.Material = material or Enum.Material.SmoothPlastic
+    p.TopSurface = Enum.SurfaceType.Smooth
+    p.BottomSurface = Enum.SurfaceType.Smooth
+    p.Parent = room
+    return p
+end
+
+-- Sala fechada, branca e compacta; o espelho fica na parede do fundo,
+-- com a face voltada para o centro da sala (+Z).
+part("Piso", Vector3.new(34, 1, 34), CFrame.new(0, -0.5, 0), Color3.fromRGB(245,245,245))
+part("Teto", Vector3.new(34, 1, 34), CFrame.new(0, 13.5, 0), Color3.fromRGB(255,255,255))
+part("ParedeEsquerda", Vector3.new(1, 14, 34), CFrame.new(-17, 6.5, 0), Color3.fromRGB(250,250,250))
+part("ParedeDireita", Vector3.new(1, 14, 34), CFrame.new(17, 6.5, 0), Color3.fromRGB(250,250,250))
+part("ParedeFrente", Vector3.new(34, 14, 1), CFrame.new(0, 6.5, 17), Color3.fromRGB(250,250,250))
+part("ParedeDoEspelho", Vector3.new(34, 14, 1), CFrame.new(0, 6.5, -17), Color3.fromRGB(250,250,250))
+
+local frame = part("MolduraEspelho", Vector3.new(12, 9, 0.45), CFrame.new(0, 6.3, -16.35), Color3.fromRGB(25,25,25), Enum.Material.Metal)
+local glass = part("SuperficieEspelho", Vector3.new(11.4, 8.4, 0.12), CFrame.new(0, 6.3, -16.05), Color3.fromRGB(30,35,42), Enum.Material.Glass)
+glass.Transparency = 0.15
+glass.Reflectance = 0.15
+glass.CanCollide = false
+
+-- O painel fica no lado interno da sala. O cliente coloca a ViewportFrame nele.
+local gui = Instance.new("SurfaceGui")
+gui.Name = "ReflexoGui"
+gui.Face = Enum.NormalId.Back
+gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+gui.PixelsPerStud = 65
+gui.LightInfluence = 0
+gui.Parent = glass
+
+local lights = {}
+for _, x in ipairs({-10, 0, 10}) do
+    local lamp = part("Luminaria", Vector3.new(5,0.18,5), CFrame.new(x,12.85,0), Color3.fromRGB(255,255,255), Enum.Material.Neon)
+    lamp.CanCollide = false
+    local light = Instance.new("PointLight")
+    light.Brightness = 1.8
+    light.Range = 24
+    light.Color = Color3.fromRGB(255,255,255)
+    light.Parent = lamp
+    table.insert(lights, light)
+end
+
+local spawn = Instance.new("SpawnLocation")
+spawn.Name = "SpawnNaSala"
+spawn.Size = Vector3.new(4,1,4)
+spawn.CFrame = CFrame.new(0,0.1,8)
+spawn.Anchored = true
+spawn.Neutral = true
+spawn.Transparency = 1
+spawn.CanCollide = true
+spawn.Parent = room
+
+-- Mantém a iluminação inicialmente clínica e uniforme.
+Lighting.ClockTime = 14
+Lighting.Brightness = 2
+Lighting.Ambient = Color3.fromRGB(220,220,220)
+Lighting.OutdoorAmbient = Color3.fromRGB(220,220,220)
+Lighting.FogEnd = 100000
+
+-- O ambiente não possui porta nem abertura.
+workspace.FallenPartsDestroyHeight = -100
+</ProtectedString>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+    </Properties>
+    <Item class="StarterPlayerScripts">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="LocalScript">
+        <Properties>
+          <string name="Name">EfeitosDoEspelho</string>
+          <ProtectedString name="Source">local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+local room = workspace:WaitForChild("SalaDoEspelho")
+local mirror = room:WaitForChild("SuperficieEspelho")
+local surface = mirror:WaitForChild("ReflexoGui")
+
+local viewport = Instance.new("ViewportFrame")
+viewport.Name = "ReflexoViewport"
+viewport.Size = UDim2.fromScale(1,1)
+viewport.BackgroundColor3 = Color3.fromRGB(18,18,22)
+viewport.BackgroundTransparency = 0
+viewport.BorderSizePixel = 0
+viewport.Ambient = Color3.fromRGB(190,190,190)
+viewport.LightColor = Color3.fromRGB(255,255,255)
+viewport.LightDirection = Vector3.new(-1,-1,-1)
+viewport.Parent = surface
+
+local world = Instance.new("WorldModel")
+world.Parent = viewport
+
+local mirrorCamera = Instance.new("Camera")
+mirrorCamera.FieldOfView = 70
+mirrorCamera.Parent = viewport
+viewport.CurrentCamera = mirrorCamera
+
+local clones = {}
+local function clonePart(original)
+    if not original:IsA("BasePart") or original == mirror then return end
+    if original:IsDescendantOf(world) then return end
+    local c = original:Clone()
+    for _, d in ipairs(c:GetDescendants()) do
+        if d:IsA("Script") or d:IsA("LocalScript") then d:Destroy() end
+    end
+    c.Anchored = true
+    c.CanCollide = false
+    c.Parent = world
+    clones[original] = c
+end
+
+local function syncPart(original, clone)
+    if not original.Parent or not clone.Parent then return end
+    clone.CFrame = original.CFrame
+    clone.Size = original.Size
+    clone.Color = original.Color
+    clone.Material = original.Material
+    clone.Transparency = original.Transparency
+    clone.Reflectance = original.Reflectance
+end
+
+for _, obj in ipairs(workspace:GetDescendants()) do
+    if obj:IsA("BasePart") then clonePart(obj) end
+end
+workspace.DescendantAdded:Connect(function(obj)
+    if obj:IsA("BasePart") then task.defer(clonePart, obj) end
+end)
+workspace.DescendantRemoving:Connect(function(obj)
+    local c = clones[obj]
+    if c then c:Destroy(); clones[obj] = nil end
+end)
+
+local characterClone
+local function refreshCharacter()
+    local character = player.Character
+    if not character then return end
+    if characterClone then characterClone:Destroy() end
+    characterClone = Instance.new("Model")
+    characterClone.Name = "SeuReflexo"
+    characterClone.Parent = world
+    for _, obj in ipairs(character:GetDescendants()) do
+        if obj:IsA("BasePart") then
+            local c = obj:Clone()
+            c.Anchored = true
+            c.CanCollide = false
+            c.Parent = characterClone
+        end
+    end
+end
+player.CharacterAdded:Connect(function()
+    task.wait(1)
+    refreshCharacter()
+end)
+if player.Character then refreshCharacter() end
+
+-- Plano do espelho: z = -15.99. A câmera e a direção são refletidas
+-- para que o observador veja a sala a partir do outro lado do vidro.
+local planeZ = -15.99
+local function reflectedVector(v)
+    return Vector3.new(v.X, v.Y, -v.Z)
+end
+
+local elapsed = 0
+local stareTime = 0
+local eventCooldown = 0
+local horrorLevel = 0
+local originalBrightness = Lighting.Brightness
+local originalAmbient = Lighting.Ambient
+local fakeFigure
+local function createFigure()
+    if fakeFigure then fakeFigure:Destroy() end
+    fakeFigure = Instance.new("Model")
+    fakeFigure.Name = "FiguraSomenteNoReflexo"
+    fakeFigure.Parent = world
+    local body = Instance.new("Part")
+    body.Name = "Silhueta"
+    body.Size = Vector3.new(2.2,5.8,0.8)
+    body.Anchored = true
+    body.CanCollide = false
+    body.Material = Enum.Material.SmoothPlastic
+    body.Color = Color3.fromRGB(3,3,5)
+    body.CFrame = CFrame.new(0,3,-4)
+    body.Parent = fakeFigure
+    local head = Instance.new("Part")
+    head.Shape = Enum.PartType.Ball
+    head.Size = Vector3.new(1.5,1.5,1.5)
+    head.Anchored = true
+    head.CanCollide = false
+    head.Material = Enum.Material.SmoothPlastic
+    head.Color = Color3.fromRGB(0,0,0)
+    head.CFrame = CFrame.new(0,6.5,-4)
+    head.Parent = fakeFigure
+end
+
+local function flicker()
+    local lamps = {}
+    for _, obj in ipairs(room:GetDescendants()) do
+        if obj:IsA("PointLight") then table.insert(lamps,obj) end
+    end
+    for i = 1, math.random(5,10) do
+        for _, light in ipairs(lamps) do light.Enabled = math.random() &gt; 0.45 end
+        Lighting.Brightness = math.random(0,2)
+        task.wait(math.random(3,9)/100)
+    end
+    for _, light in ipairs(lamps) do light.Enabled = true end
+    Lighting.Brightness = originalBrightness
+end
+
+local function blinkScare()
+    -- Flash muito breve, sem imagens gráficas.
+    local flash = Instance.new("Frame")
+    flash.Name = "SustoRapido"
+    flash.Size = UDim2.fromScale(1,1)
+    flash.BackgroundColor3 = Color3.fromRGB(0,0,0)
+    flash.BorderSizePixel = 0
+    flash.ZIndex = 20
+    flash.Parent = player:WaitForChild("PlayerGui"):FindFirstChild("HorrorOverlay") or player.PlayerGui
+    task.delay(0.03, function()
+        if flash then flash:Destroy() end
+    end)
+end
+
+local overlay = Instance.new("ScreenGui")
+overlay.Name = "HorrorOverlay"
+overlay.IgnoreGuiInset = true
+overlay.ResetOnSpawn = false
+overlay.Parent = player:WaitForChild("PlayerGui")
+
+local function triggerEvent()
+    local choice = math.random(1,5)
+    if choice == 1 then
+        createFigure()
+        task.delay(2.5, function() if fakeFigure then fakeFigure:Destroy(); fakeFigure=nil end end)
+    elseif choice == 2 then
+        task.spawn(flicker)
+    elseif choice == 3 then
+        blinkScare()
+    elseif choice == 4 then
+        -- O reflexo fica escuro por um instante e volta.
+        viewport.BackgroundColor3 = Color3.new(0,0,0)
+        task.wait(0.45)
+        viewport.BackgroundColor3 = Color3.fromRGB(18,18,22)
+    else
+        -- A figura refletida acompanha o olhar com um pequeno atraso.
+        createFigure()
+        task.delay(1.2, function() if fakeFigure then fakeFigure:Destroy(); fakeFigure=nil end end)
+    end
+end
+
+RunService.RenderStepped:Connect(function(dt)
+    elapsed += dt
+    local camCF = camera.CFrame
+    local p = camCF.Position
+    local reflectedPos = Vector3.new(p.X, p.Y, 2*planeZ-p.Z)
+    local look = reflectedVector(camCF.LookVector)
+    local up = reflectedVector(camCF.UpVector)
+    mirrorCamera.CFrame = CFrame.lookAt(reflectedPos, reflectedPos + look, up)
+    mirrorCamera.FieldOfView = camera.FieldOfView
+
+    for original, clone in pairs(clones) do syncPart(original,clone) end
+    if player.Character and characterClone then
+        for _, original in ipairs(player.Character:GetDescendants()) do
+            if original:IsA("BasePart") then
+                local clone = characterClone:FindFirstChild(original.Name)
+                if clone and clone:IsA("BasePart") then
+                    clone.CFrame = original.CFrame
+                    clone.Transparency = original.Transparency
+                end
+            end
+        end
+    end
+
+    local toMirror = (mirror.Position - camCF.Position)
+    local facing = camCF.LookVector:Dot(toMirror.Unit)
+    local lookingAtMirror = facing &gt; 0.82 and toMirror.Magnitude &lt; 55
+    if lookingAtMirror then
+        stareTime += dt
+    else
+        stareTime = math.max(0, stareTime - dt*1.8)
+    end
+
+    if stareTime &gt; 4 then
+        horrorLevel = math.min(5, 1 + math.floor((stareTime-4)/7))
+        eventCooldown -= dt
+        if eventCooldown &lt;= 0 then
+            triggerEvent()
+            eventCooldown = math.max(1.2, 5.5 - horrorLevel*0.7)
+        end
+    end
+end)
+</ProtectedString>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+</roblox>
