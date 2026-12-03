@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<roblox version="4"><Item class="Workspace" referent="RBXbb35c504e05b"><Properties><string name="Name">Workspace</string></Properties></Item><Item class="ReplicatedStorage" referent="RBX11e4e28e8f01"><Properties><string name="Name">ReplicatedStorage</string></Properties></Item><Item class="ServerScriptService" referent="RBX9bcf448cb476"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Script" referent="RBXbab0d75fd592"><Properties><string name="Name">LocustRoundSystem</string><ProtectedString name="Source"><![CDATA[local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local MODULE_ID = 75834950186546
+local MONSTER_NAME = "locust"
+local ROUND_LENGTH = 90
+
+local event = ReplicatedStorage:FindFirstChild("RoundStatus") or Instance.new("RemoteEvent")
+event.Name = "RoundStatus"
+event.Parent = ReplicatedStorage
+
+local arena = Workspace:FindFirstChild("LocustArena") or Instance.new("Folder")
+arena.Name = "LocustArena"
+arena.Parent = Workspace
+
+local function part(name, size, pos, color, material)
+    local p = Instance.new("Part")
+    p.Name, p.Size, p.Position = name, size, pos
+    p.Anchored = true
+    p.Color = color
+    p.Material = material or Enum.Material.Grass
+    p.Parent = arena
+    return p
+end
+
+if not arena:FindFirstChild("Ground") then
+    part("Ground", Vector3.new(500, 4, 500), Vector3.new(0, -2, 0), Color3.fromRGB(75, 105, 65))
+    part("NorthWall", Vector3.new(500, 35, 8), Vector3.new(0, 15, -250), Color3.fromRGB(55, 70, 50))
+    part("SouthWall", Vector3.new(500, 35, 8), Vector3.new(0, 15, 250), Color3.fromRGB(55, 70, 50))
+    part("EastWall", Vector3.new(8, 35, 500), Vector3.new(250, 15, 0), Color3.fromRGB(55, 70, 50))
+    part("WestWall", Vector3.new(8, 35, 500), Vector3.new(-250, 15, 0), Color3.fromRGB(55, 70, 50))
+    for i = 1, 24 do
+        local x, z, h = math.random(-220, 220), math.random(-220, 220), math.random(18, 30)
+        part("TreeTrunk", Vector3.new(5, h, 5), Vector3.new(x, h/2, z), Color3.fromRGB(90, 65, 40), Enum.Material.Wood)
+        local crown = part("TreeTop", Vector3.new(22, 22, 22), Vector3.new(x, h + 10, z), Color3.fromRGB(35, 75, 42))
+        crown.Shape = Enum.PartType.Ball
+    end
+end
+
+local spawns = arena:FindFirstChild("Spawns") or Instance.new("Folder")
+spawns.Name = "Spawns"
+spawns.Parent = arena
+if #spawns:GetChildren() == 0 then
+    for i = 1, 20 do
+        local a = math.pi * 2 * i / 20
+        local p = Instance.new("Part")
+        p.Name = "Spawn" .. i
+        p.Size = Vector3.new(4, 1, 4)
+        p.Transparency = 1
+        p.CanCollide = false
+        p.Anchored = true
+        p.Position = Vector3.new(math.cos(a) * 90, 3, math.sin(a) * 90)
+        p.Parent = spawns
+    end
+end
+
+local function announce(message)
+    event:FireAllClients(message)
+end
+
+local function teleportAll()
+    local points = spawns:GetChildren()
+    for index, player in ipairs(Players:GetPlayers()) do
+        local character = player.Character or player.CharacterAdded:Wait()
+        local spawnPoint = points[((index - 1) % #points) + 1]
+        character:PivotTo(CFrame.new(spawnPoint.Position + Vector3.new(0, 4, 0)))
+        pcall(function() character:ScaleTo(0.8) end)
+    end
+end
+
+local function transform(player)
+    -- Atenção: require executa código de um módulo externo. Use somente se confiar no criador.
+    local ok, module = pcall(require, MODULE_ID)
+    if not ok then
+        warn("Falha ao carregar módulo: " .. tostring(module))
+        announce("Erro ao carregar o módulo da transformação.")
+        return
+    end
+    if type(module) ~= "table" or type(module.MorphMonster) ~= "function" then
+        warn("O módulo não contém MorphMonster.")
+        announce("O módulo não contém a função MorphMonster.")
+        return
+    end
+    local success, err = pcall(function()
+        module.MorphMonster(player.Name, MONSTER_NAME)
+    end)
+    if not success then
+        warn("Falha na transformação: " .. tostring(err))
+        announce("Não foi possível transformar " .. player.Name .. ".")
+    end
+end
+
+while true do
+    repeat
+        announce("Aguardando pelo menos 2 jogadores...")
+        task.wait(2)
+    until #Players:GetPlayers() >= 2
+
+    for n = 3, 1, -1 do
+        announce("Escolhendo jogador em " .. n .. "...")
+        task.wait(1)
+    end
+
+    local list = Players:GetPlayers()
+    if #list > 0 then
+        local chosen = list[math.random(1, #list)]
+        announce("Jogador escolhido: " .. chosen.Name .. "!")
+        task.wait(2)
+        teleportAll()
+        announce("Todos chegaram à arena! " .. chosen.Name .. " será o Locust!")
+        task.wait(1)
+        transform(chosen)
+
+        for n = ROUND_LENGTH, 1, -1 do
+            if not chosen.Parent then break end
+            announce("Locust: " .. chosen.Name .. " | Tempo: " .. n .. "s")
+            task.wait(1)
+        end
+        announce("Rodada encerrada!")
+    end
+    task.wait(5)
+end
+]]></ProtectedString></Properties></Item></Item><Item class="StarterPlayer" referent="RBX04042dc32392"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX2501d1d7e0e0"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="LocalScript" referent="RBX8b747ce16b05"><Properties><string name="Name">RoundAnnouncementClient</string><ProtectedString name="Source"><![CDATA[local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local event = ReplicatedStorage:WaitForChild("RoundStatus")
+local player = Players.LocalPlayer
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "RoundAnnouncement"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local label = Instance.new("TextLabel")
+label.Name = "Status"
+label.Size = UDim2.new(0.7, 0, 0, 64)
+label.Position = UDim2.new(0.15, 0, 0.04, 0)
+label.BackgroundColor3 = Color3.fromRGB(15, 18, 22)
+label.BackgroundTransparency = 0.15
+label.TextColor3 = Color3.new(1, 1, 1)
+label.TextScaled = true
+label.Font = Enum.Font.GothamBold
+label.Text = "Aguardando jogadores..."
+label.Parent = gui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 12)
+corner.Parent = label
+
+event.OnClientEvent:Connect(function(message)
+    label.Text = tostring(message)
+end)
+]]></ProtectedString></Properties></Item></Item></Item></roblox>
